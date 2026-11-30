@@ -20,7 +20,10 @@ const STATES = Object.freeze([
   'placeholder',
   'insufficient-stock',
   'reserved',
-  'expired'
+  'expired',
+  'overdue',
+  'maintenance',
+  'unavailable'
 ])
 
 export function currentMockScenario() {
@@ -60,5 +63,8 @@ export const MOCK_STATE_META = Object.freeze({
   placeholder: { label: '无图占位', desc: '确定性 placeholderKey，固定比例不布局跳动' },
   'insufficient-stock': { label: '库存不足', desc: '提交返回 409 INVENTORY_INSUFFICIENT_STOCK，展示可用量与 traceId' },
   reserved: { label: '预占中', desc: '展示预占到期倒计时与释放条件，审批不扣库存' },
-  expired: { label: '预占过期', desc: '预占已释放，禁用审批/发放并要求重新申请' }
+  expired: { label: '预占过期', desc: '预占已释放，禁用审批/发放并要求重新申请' },
+  overdue: { label: '逾期借用', desc: '数据库时间派生 overdue，展示逾期时长但不生成费用' },
+  maintenance: { label: '维护中', desc: '资产 MAINTENANCE 时禁止借出，仅可查看维护记录与处理' },
+  unavailable: { label: '不可用', desc: 'RETIRED/LOST 等不可借状态，展示原因并禁用借用入口' }
 })

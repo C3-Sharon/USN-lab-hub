@@ -151,6 +151,9 @@ const pageSubtitle = computed(() => {
   }
   if (route.path.startsWith('/procurement')) return '采购单、分批到货、库存批次与审批策略'
   if (route.path.startsWith('/inventory')) return '库存领用、预占审批、发放退回与受控库存流水'
+  if (route.path.startsWith('/assets') || route.path.startsWith('/asset-')) {
+    return '独立编号资产、借用交接、归还验收与维护记录'
+  }
   if (route.path.startsWith('/iot')) return 'IoT 设备、告警、建议、指令与日志'
   return ''
 })
@@ -173,7 +176,8 @@ const ICON = markRaw({
   category: Share,
   manufacturer: OfficeBuilding,
   procurement: ShoppingCart,
-  issue: Box
+  issue: Box,
+  asset: Box
 })
 
 const menuItems = computed(() => {
@@ -233,6 +237,18 @@ const menuItems = computed(() => {
         { index: '/inventory/fulfillments', title: '发放队列', icon: ICON.procurement, roles: [ROLE.SYSTEM_ADMIN, ROLE.STOCK_KEEPER] },
         { index: '/inventory/movements', title: '库存流水', icon: ICON.record, roles: [ROLE.SYSTEM_ADMIN, ROLE.TEACHER, ROLE.STOCK_KEEPER, ROLE.MEMBER] },
         { index: '/inventory/issue-settings', title: '领用策略', icon: ICON.command, roles: [ROLE.SYSTEM_ADMIN] }
+      ]
+    },
+    {
+      index: '/asset-center',
+      title: '实验室资产',
+      icon: ICON.asset,
+      roles: [ROLE.SYSTEM_ADMIN, ROLE.TEACHER, ROLE.STOCK_KEEPER, ROLE.MEMBER],
+      children: [
+        { index: '/assets', title: '资产台账', icon: ICON.asset, roles: [ROLE.SYSTEM_ADMIN, ROLE.TEACHER, ROLE.STOCK_KEEPER, ROLE.MEMBER] },
+        { index: '/asset-loans', title: '借用队列', icon: ICON.issue, roles: [ROLE.SYSTEM_ADMIN, ROLE.TEACHER, ROLE.STOCK_KEEPER, ROLE.MEMBER] },
+        { index: '/asset-maintenances', title: '维护记录', icon: ICON.command, roles: [ROLE.SYSTEM_ADMIN, ROLE.TEACHER, ROLE.STOCK_KEEPER, ROLE.MEMBER] },
+        { index: '/asset-categories', title: '资产分类', icon: ICON.category, roles: [ROLE.SYSTEM_ADMIN, ROLE.STOCK_KEEPER] }
       ]
     },
     {

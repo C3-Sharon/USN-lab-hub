@@ -617,3 +617,106 @@ export function isIssuePolicyInvalid(err) {
   const { reason } = normalizeApiError(err)
   return ['ISSUE_POLICY_INVALID', 'ISSUE_POLICY_OVERRIDE_INVALID'].includes(reason)
 }
+
+// ========== 实验室资产借用与维护域错误码（ASSET_LOAN_MAINTENANCE_API.md §10.4） ==========
+
+const ASSET_NOT_FOUND_REASONS = [
+  'ASSET_NOT_FOUND',
+  'ASSET_CATEGORY_NOT_FOUND',
+  'ASSET_LOAN_NOT_FOUND',
+  'ASSET_MAINTENANCE_NOT_FOUND'
+]
+
+const ASSET_DENIED_REASONS = [
+  'ASSET_OPERATION_DENIED',
+  'ASSET_HANDOVER_DENIED',
+  'ASSET_MAINTENANCE_DENIED',
+  'ASSET_RETIRE_DENIED',
+  'ACCESS_DENIED'
+]
+
+const ASSET_STATE_CONFLICT_REASONS = [
+  'ASSET_STATE_CONFLICT',
+  'ASSET_LOAN_ACTIVE_EXISTS',
+  'ASSET_MAINTENANCE_ACTIVE_EXISTS',
+  'ASSET_CONCURRENT_CONFLICT',
+  'ASSET_INVENTORY_RESERVED_STOCK_PROTECTED'
+]
+
+const ASSET_INVALID_TRANSITION_REASONS = [
+  'ASSET_LOAN_INVALID_TRANSITION',
+  'ASSET_MAINTENANCE_INVALID_TRANSITION'
+]
+
+const ASSET_VALIDATION_REASONS = [
+  'ASSET_CATEGORY_INVALID',
+  'ASSET_SERIAL_NO_INVALID',
+  'ASSET_DUE_AT_INVALID',
+  'ASSET_RETURN_CONDITION_REQUIRED',
+  'ASSET_MAINTENANCE_RESULT_REQUIRED',
+  'ASSET_MAINTENANCE_DISPOSITION_INVALID'
+]
+
+/** 资产/分类/借用/维护不存在或不可见（404，隐藏存在性） */
+export function isAssetNotFound(err) {
+  const { code, reason } = normalizeApiError(err)
+  return code === 404 || ASSET_NOT_FOUND_REASONS.includes(reason)
+}
+
+/** 无资产管理/交接/维护/退役权限（403） */
+export function isAssetDenied(err) {
+  const { code, reason } = normalizeApiError(err)
+  return code === 403 || ASSET_DENIED_REASONS.includes(reason)
+}
+
+/** 资产、借用、维护或分类版本冲突（409） */
+export function isAssetVersionConflict(err) {
+  return isVersionConflict(err)
+}
+
+/** 资产状态竞争或唯一进行中约束冲突（409） */
+export function isAssetStateConflict(err) {
+  const { reason } = normalizeApiError(err)
+  return ASSET_STATE_CONFLICT_REASONS.includes(reason)
+}
+
+/** 非法借用/维护状态转换（409） */
+export function isAssetInvalidTransition(err) {
+  const { reason } = normalizeApiError(err)
+  return ASSET_INVALID_TRANSITION_REASONS.includes(reason)
+}
+
+/** 资产编号或序列号重复（409） */
+export function isAssetDuplicate(err) {
+  const { reason } = normalizeApiError(err)
+  return ['ASSET_NO_DUPLICATE', 'ASSET_SERIAL_NO_DUPLICATE'].includes(reason) || isReason(err, 'ASSET_CATEGORY_INVALID')
+}
+
+/** 资产字段/分类/归还条件/维护结果等校验失败（400） */
+export function isAssetValidationError(err) {
+  const { code, reason } = normalizeApiError(err)
+  return code === 400 || ASSET_VALIDATION_REASONS.includes(reason)
+}
+
+/** 资产/借用/维护事务失败（500） */
+export function isAssetTransactionFailed(err) {
+  const { reason } = normalizeApiError(err)
+  return ['ASSET_TRANSACTION_FAILED', 'ASSET_LOAN_TRANSACTION_FAILED', 'ASSET_MAINTENANCE_TRANSACTION_FAILED'].includes(reason)
+}
+
+/** 同一 Idempotency-Key 复用于不同请求（409） */
+export function isAssetIdempotencyReused(err) {
+  return isReason(err, 'IDEMPOTENCY_KEY_REUSED')
+}
+
+/** 提取 409 冲突响应中的受影响实体版本，用于一次性刷新全部实体 */
+export function assetConflictVersions(err) {
+  const { reason, data } = normalizeApiError(err)
+  if (reason !== 'VERSION_CONFLICT' || !data) return null
+  return {
+    assetId: data.assetId ?? null,
+    loanId: data.loanId ?? null,
+    maintenanceId: data.maintenanceId ?? null,
+    currentVersion: data.currentVersion ?? null
+  }
+}
