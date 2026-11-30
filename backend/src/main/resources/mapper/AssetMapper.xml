@@ -336,6 +336,13 @@
         WHERE id=#{id} AND version=#{version} AND status=#{fromStatus}
     </update>
 
+    <update id="recoverAsset">
+        UPDATE lab_asset
+        SET status=#{disposition}, location=#{location}, notes=#{notes},
+            version=version+1, updated_by=#{actorId}, update_time=#{now}
+        WHERE id=#{id} AND version=#{version} AND status='LOST'
+    </update>
+
     <insert id="insertAssetMaintenance" useGeneratedKeys="true" keyProperty="id">
         INSERT INTO lab_asset_maintenance(
             maintenance_no, asset_id, asset_no, asset_name, type, status,
@@ -424,6 +431,120 @@
         FROM lab_asset_loan l
         WHERE 1=1 <include refid="loanFilters"/>
         ORDER BY ${sortColumn} ${sortOrder}, l.id DESC
+        LIMIT #{pageSize} OFFSET #{offset}
+    </select>
+
+    <update id="markAssetLoanLost">
+        UPDATE lab_asset_loan
+        SET status='LOST', version=version+1, updated_by=#{actorId}, update_time=#{now}
+        WHERE id=#{id} AND version=#{version} AND status='BORROWED'
+    </update>
+
+    <sql id="maintenanceColumns">
+        id, maintenance_no AS maintenanceNo, asset_id AS assetId, asset_no AS assetNo,
+        asset_name AS assetName, type, status, reported_by AS reportedBy, reported_at AS reportedAt,
+        assigned_to_user_id AS assignedToUserId, assigned_to_name AS assignedToName,
+        problem_description AS problemDescription, started_by AS startedBy, started_at AS startedAt,
+        completed_by AS completedBy, completed_at AS completedAt, cost, result,
+        completion_disposition AS completionDisposition, result_note AS resultNote,
+        cancel_reason AS cancelReason, source_loan_id AS sourceLoanId, version,
+        created_by AS createdBy, create_time AS createTime,
+        updated_by AS updatedBy, update_time AS updateTime
+    </sql>
+
+    <sql id="maintenanceJoinColumns">
+        m.id, m.maintenance_no AS maintenanceNo, m.asset_id AS assetId, m.asset_no AS assetNo,
+        m.asset_name AS assetName, m.type, m.status, m.reported_by AS reportedBy,
+        m.reported_at AS reportedAt, m.assigned_to_user_id AS assignedToUserId,
+        m.assigned_to_name AS assignedToName, m.problem_description AS problemDescription,
+        m.started_by AS startedBy, m.started_at AS startedAt,
+        m.completed_by AS completedBy, m.completed_at AS completedAt, m.cost, m.result,
+        m.completion_disposition AS completionDisposition, m.result_note AS resultNote,
+        m.cancel_reason AS cancelReason, m.source_loan_id AS sourceLoanId, m.version,
+        m.created_by AS createdBy, m.create_time AS createTime,
+        m.updated_by AS updatedBy, m.update_time AS updateTime
+    </sql>
+
+    <select id="selectAssetMaintenanceById"
+            resultType="com.usn.labhub.user.domain.entity.asset.AssetMaintenanceRecord">
+        SELECT <include refid="maintenanceColumns"/>
+        FROM lab_asset_maintenance WHERE id=#{id}
+    </select>
+
+    <select id="selectAssetMaintenanceForUpdate"
+            resultType="com.usn.labhub.user.domain.entity.asset.AssetMaintenanceRecord">
+        SELECT <include refid="maintenanceColumns"/>
+        FROM lab_asset_maintenance WHERE id=#{id} FOR UPDATE
+    </select>
+
+    <update id="startAssetMaintenance">
+        UPDATE lab_asset_maintenance
+        SET status='IN_PROGRESS', assigned_to_user_id=#{assignedToUserId},
+            assigned_to_name=#{assignedToName}, started_by=#{startedBy}, started_at=#{startedAt},
+            version=version+1, updated_by=#{actorId}, update_time=#{now}
+        WHERE id=#{id} AND version=#{version} AND status='CREATED'
+    </update>
+
+    <update id="completeAssetMaintenance">
+        UPDATE lab_asset_maintenance
+        SET status='COMPLETED', cost=#{cost}, result=#{result},
+            completion_disposition=#{disposition}, result_note=#{resultNote},
+            completed_by=#{completedBy}, completed_at=#{completedAt},
+            version=version+1, updated_by=#{actorId}, update_time=#{now}
+        WHERE id=#{id} AND version=#{version} AND status='IN_PROGRESS'
+    </update>
+
+    <update id="cancelAssetMaintenance">
+        UPDATE lab_asset_maintenance
+        SET status='CANCELED', cancel_reason=#{cancelReason},
+            version=version+1, updated_by=#{actorId}, update_time=#{now}
+        WHERE id=#{id} AND version=#{version} AND status='CREATED'
+    </update>
+
+    <insert id="insertAssetMaintenanceMedia">
+        INSERT INTO lab_asset_maintenance_media(maintenance_id, media_id)
+        VALUES(#{maintenanceId}, #{mediaId})
+    </insert>
+
+    <select id="selectMaintenanceMediaIds" resultType="long">
+        SELECT media_id FROM lab_asset_maintenance_media
+        WHERE maintenance_id=#{maintenanceId}
+        ORDER BY id ASC
+    </select>
+
+    <sql id="maintenanceFilters">
+        <if test="!viewAll">
+            AND (
+                a.project_id IS NULL
+                OR a.project_id IN (
+                    SELECT project_id FROM lab_project_member WHERE user_id=#{userId}
+                )
+            )
+        </if>
+        <if test="status != null">AND m.status=#{status}</if>
+        <if test="assetId != null">AND m.asset_id=#{assetId}</if>
+        <if test="type != null">AND m.type=#{type}</if>
+        <if test="keyword != null">
+            AND (m.maintenance_no LIKE CONCAT('%', #{keyword}, '%')
+                 OR m.asset_no LIKE CONCAT('%', #{keyword}, '%')
+                 OR m.asset_name LIKE CONCAT('%', #{keyword}, '%')
+                 OR m.problem_description LIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+    </sql>
+
+    <select id="countAssetMaintenances" resultType="long">
+        SELECT COUNT(*) FROM lab_asset_maintenance m
+        INNER JOIN lab_asset a ON a.id=m.asset_id
+        WHERE 1=1 <include refid="maintenanceFilters"/>
+    </select>
+
+    <select id="selectAssetMaintenances"
+            resultType="com.usn.labhub.user.domain.entity.asset.AssetMaintenanceRecord">
+        SELECT <include refid="maintenanceJoinColumns"/>
+        FROM lab_asset_maintenance m
+        INNER JOIN lab_asset a ON a.id=m.asset_id
+        WHERE 1=1 <include refid="maintenanceFilters"/>
+        ORDER BY ${sortColumn} ${sortOrder}, m.id DESC
         LIMIT #{pageSize} OFFSET #{offset}
     </select>
 

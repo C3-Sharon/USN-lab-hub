@@ -22,6 +22,12 @@ public class AssetAccessPolicy {
         }
     }
 
+    public void requireAdmin() {
+        if (!isAdmin()) {
+            throw AssetApiException.retireDenied();
+        }
+    }
+
     public boolean canManage() {
         Set<String> roles = UserContext.getRoles();
         return roles.contains("SYSTEM_ADMIN") || roles.contains("STOCK_KEEPER");

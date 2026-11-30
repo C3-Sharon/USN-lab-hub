@@ -368,6 +368,123 @@ class AssetApiIntegrationTest {
                 String.class, maintenanceId));
     }
 
+    @Test
+    void maintenanceLifecycleCompleteAndCancel() {
+        String admin = token(login("admin", "admin123"));
+        String member = token(login("20260001", "20260001"));
+        long categoryId = createCategory(admin, "MAINT", "维护测试");
+        long assetId = ((Number) data(post("/api/assets", admin, "asset-maint-1",
+                assetBody(categoryId, "SN-MAINT-001", 80.00))).get("id")).longValue();
+
+        Map<String, Object> created = data(post("/api/asset-maintenances", member,
+                "mnt-create-1", Map.of("assetId", assetId, "type", "REPAIR",
+                        "problemDescription", "电源接口松动", "assetVersion", 1)));
+        assertEquals("CREATED", created.get("status"));
+        long maintenanceId = ((Number) created.get("id")).longValue();
+        assertEquals("MAINTENANCE", data(get("/api/assets/" + assetId, member)).get("status"));
+
+        data(post("/api/asset-maintenances/" + maintenanceId + "/start", admin, "mnt-start-1",
+                Map.of("version", 1, "assetVersion", 2, "assignedToUserId", 101)));
+        Map<String, Object> completed = data(post("/api/asset-maintenances/" + maintenanceId
+                + "/complete", admin, "mnt-complete-1", Map.of("version", 2, "assetVersion", 2,
+                        "result", "REPAIRED", "disposition", "IN_STOCK",
+                        "resultNote", "已修复", "cost", 50.00)));
+        assertEquals("COMPLETED", completed.get("status"));
+        assertEquals("IN_STOCK", data(get("/api/assets/" + assetId, member)).get("status"));
+
+        Map<String, Object> second = data(post("/api/asset-maintenances", member,
+                "mnt-create-2", Map.of("assetId", assetId, "type", "INSPECTION",
+                        "problemDescription", "定期巡检", "assetVersion", 3)));
+        long secondId = ((Number) second.get("id")).longValue();
+        Map<String, Object> canceled = data(post("/api/asset-maintenances/" + secondId
+                + "/cancel", admin, "mnt-cancel-1", Map.of("version", 1, "assetVersion", 4,
+                        "reason", "计划取消")));
+        assertEquals("CANCELED", canceled.get("status"));
+        assertEquals("IN_STOCK", data(get("/api/assets/" + assetId, member)).get("status"));
+    }
+
+    @Test
+    void maintenanceCompleteRetiredRequiresAdmin() {
+        String admin = token(login("admin", "admin123"));
+        String stockkeeper = token(login("stockkeeper001", "admin123"));
+        long categoryId = createCategory(admin, "MAINTR", "维护退役");
+        long assetId = ((Number) data(post("/api/assets", admin, "asset-maint-r-1",
+                assetBody(categoryId, "SN-MAINTR-001", 80.00))).get("id")).longValue();
+
+        long maintenanceId = ((Number) data(post("/api/asset-maintenances", admin,
+                "mnt-r-1", Map.of("assetId", assetId, "type", "REPAIR",
+                        "problemDescription", "老化更换", "assetVersion", 1))).get("id")).longValue();
+        data(post("/api/asset-maintenances/" + maintenanceId + "/start", admin, "mnt-r-2",
+                Map.of("version", 1, "assetVersion", 2, "assignedToUserId", 101)));
+
+        assertReason(post("/api/asset-maintenances/" + maintenanceId + "/complete",
+                        stockkeeper, "mnt-r-3", Map.of("version", 2, "assetVersion", 2,
+                                "result", "UNREPAIRABLE", "disposition", "RETIRED",
+                                "resultNote", "无法维修")),
+                HttpStatus.FORBIDDEN, "ASSET_MAINTENANCE_DENIED");
+
+        data(post("/api/asset-maintenances/" + maintenanceId + "/complete", admin, "mnt-r-4",
+                Map.of("version", 2, "assetVersion", 2, "result", "UNREPAIRABLE",
+                        "disposition", "RETIRED", "resultNote", "无法维修")));
+        assertEquals("RETIRED", data(get("/api/assets/" + assetId, admin)).get("status"));
+    }
+
+    @Test
+    void retireRequiresAdmin() {
+        String admin = token(login("admin", "admin123"));
+        String stockkeeper = token(login("stockkeeper001", "admin123"));
+        long categoryId = createCategory(admin, "RETIRE", "退役测试");
+        long assetId = ((Number) data(post("/api/assets", admin, "asset-retire-1",
+                assetBody(categoryId, "SN-RETIRE-001", 30.00))).get("id")).longValue();
+
+        assertReason(post("/api/assets/" + assetId + "/retire", stockkeeper, "retire-1",
+                        Map.of("assetVersion", 1, "reason", "到期退役")),
+                HttpStatus.FORBIDDEN, "ASSET_RETIRE_DENIED");
+        data(post("/api/assets/" + assetId + "/retire", admin, "retire-2",
+                Map.of("assetVersion", 1, "reason", "到期退役")));
+        assertEquals("RETIRED", data(get("/api/assets/" + assetId, admin)).get("status"));
+    }
+
+    @Test
+    void markLostInStockAndRecover() {
+        String admin = token(login("admin", "admin123"));
+        String member = token(login("20260001", "20260001"));
+        long categoryId = createCategory(admin, "LOST", "遗失测试");
+        long assetId = ((Number) data(post("/api/assets", admin, "asset-lost-1",
+                assetBody(categoryId, "SN-LOST-001", 30.00))).get("id")).longValue();
+
+        assertReason(post("/api/assets/" + assetId + "/mark-lost", member, "lost-1",
+                        Map.of("assetVersion", 1, "reason", "丢失上报")),
+                HttpStatus.FORBIDDEN, "ASSET_RETIRE_DENIED");
+        data(post("/api/assets/" + assetId + "/mark-lost", admin, "lost-2",
+                Map.of("assetVersion", 1, "reason", "盘点遗失")));
+        assertEquals("LOST", data(get("/api/assets/" + assetId, admin)).get("status"));
+
+        data(post("/api/assets/" + assetId + "/recover", admin, "lost-3", Map.of(
+                "assetVersion", 2, "disposition", "IN_STOCK", "reason", "找回",
+                "location", "A201-柜-02", "inspectionNote", "外观完好可复用")));
+        assertEquals("IN_STOCK", data(get("/api/assets/" + assetId, admin)).get("status"));
+    }
+
+    @Test
+    void markLostBorrowedSyncsLoan() {
+        String admin = token(login("admin", "admin123"));
+        String member = token(login("20260001", "20260001"));
+        long categoryId = createCategory(admin, "LOSTB", "借出遗失");
+        long assetId = ((Number) data(post("/api/assets", admin, "asset-lostb-1",
+                assetBody(categoryId, "SN-LOSTB-001", 30.00))).get("id")).longValue();
+        long loanId = ((Number) data(post("/api/asset-loans", member,
+                "lostb-1", loanBody(assetId))).get("id")).longValue();
+        data(post("/api/asset-loans/" + loanId + "/confirm-handover", admin, "lostb-2",
+                Map.of("loanVersion", 1, "assetVersion", 1, "condition", "外观完好")));
+
+        data(post("/api/assets/" + assetId + "/mark-lost", admin, "lostb-3", Map.of(
+                "assetVersion", 2, "reason", "借出期间遗失", "loanId", loanId,
+                "loanVersion", 2)));
+        assertEquals("LOST", data(get("/api/assets/" + assetId, admin)).get("status"));
+        assertEquals("LOST", data(get("/api/asset-loans/" + loanId, admin)).get("status"));
+    }
+
     private long createCategory(String admin, String code, String name) {
         return ((Number) data(post("/api/asset-categories", admin, "cat-" + code,
                 Map.of("code", code, "name", name, "sortOrder", 10))).get("id")).longValue();

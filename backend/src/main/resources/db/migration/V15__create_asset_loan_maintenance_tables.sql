@@ -233,8 +233,9 @@ CREATE TABLE `lab_asset_maintenance` (
     ),
     CONSTRAINT `ck_asset_maintenance_problem` CHECK (CHAR_LENGTH(`problem_description`) BETWEEN 2 AND 2000),
     CONSTRAINT `ck_asset_maintenance_start` CHECK (
-        (`status` IN ('CREATED') AND `started_by` IS NULL AND `started_at` IS NULL)
-        OR (`status` <> 'CREATED' AND `started_by` IS NOT NULL AND `started_at` IS NOT NULL
+        (`status` IN ('CREATED', 'CANCELED') AND `started_by` IS NULL AND `started_at` IS NULL)
+        OR (`status` IN ('IN_PROGRESS', 'COMPLETED') AND `started_by` IS NOT NULL
+            AND `started_at` IS NOT NULL
             AND `assigned_to_user_id` IS NOT NULL)
     ),
     CONSTRAINT `ck_asset_maintenance_complete` CHECK (

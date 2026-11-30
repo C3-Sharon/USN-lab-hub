@@ -11,6 +11,7 @@ import com.usn.labhub.user.domain.vo.asset.AssetVO;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -139,6 +140,11 @@ public interface AssetMapper {
                           @Param("toStatus") String toStatus,
                           @Param("actorId") Long actorId, @Param("now") LocalDateTime now);
 
+    int recoverAsset(@Param("id") Long id, @Param("version") Integer version,
+                     @Param("disposition") String disposition,
+                     @Param("location") String location, @Param("notes") String notes,
+                     @Param("actorId") Long actorId, @Param("now") LocalDateTime now);
+
     int insertAssetMaintenance(AssetMaintenanceRecord maintenance);
 
     long countReadyAssetMedia(@Param("assetId") Long assetId,
@@ -175,4 +181,46 @@ public interface AssetMapper {
                                            @Param("sortOrder") String sortOrder,
                                            @Param("offset") int offset,
                                            @Param("pageSize") int pageSize);
+
+    int markAssetLoanLost(@Param("id") Long id, @Param("version") Integer version,
+                          @Param("actorId") Long actorId, @Param("now") LocalDateTime now);
+
+    AssetMaintenanceRecord selectAssetMaintenanceById(@Param("id") Long id);
+
+    AssetMaintenanceRecord selectAssetMaintenanceForUpdate(@Param("id") Long id);
+
+    int startAssetMaintenance(@Param("id") Long id, @Param("version") Integer version,
+                              @Param("assignedToUserId") Long assignedToUserId,
+                              @Param("assignedToName") String assignedToName,
+                              @Param("startedBy") Long startedBy,
+                              @Param("startedAt") LocalDateTime startedAt,
+                              @Param("actorId") Long actorId, @Param("now") LocalDateTime now);
+
+    int completeAssetMaintenance(@Param("id") Long id, @Param("version") Integer version,
+                                 @Param("cost") BigDecimal cost, @Param("result") String result,
+                                 @Param("disposition") String disposition,
+                                 @Param("resultNote") String resultNote,
+                                 @Param("completedBy") Long completedBy,
+                                 @Param("completedAt") LocalDateTime completedAt,
+                                 @Param("actorId") Long actorId, @Param("now") LocalDateTime now);
+
+    int cancelAssetMaintenance(@Param("id") Long id, @Param("version") Integer version,
+                               @Param("cancelReason") String cancelReason,
+                               @Param("actorId") Long actorId, @Param("now") LocalDateTime now);
+
+    int insertAssetMaintenanceMedia(@Param("maintenanceId") Long maintenanceId,
+                                    @Param("mediaId") Long mediaId);
+
+    List<Long> selectMaintenanceMediaIds(@Param("maintenanceId") Long maintenanceId);
+
+    long countAssetMaintenances(@Param("userId") Long userId, @Param("viewAll") boolean viewAll,
+                                @Param("status") String status, @Param("assetId") Long assetId,
+                                @Param("type") String type, @Param("keyword") String keyword);
+
+    List<AssetMaintenanceRecord> selectAssetMaintenances(
+            @Param("userId") Long userId, @Param("viewAll") boolean viewAll,
+            @Param("status") String status, @Param("assetId") Long assetId,
+            @Param("type") String type, @Param("keyword") String keyword,
+            @Param("sortColumn") String sortColumn, @Param("sortOrder") String sortOrder,
+            @Param("offset") int offset, @Param("pageSize") int pageSize);
 }

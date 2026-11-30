@@ -8,9 +8,13 @@ import com.usn.labhub.user.domain.dto.asset.AssetCategoryStatusDTO;
 import com.usn.labhub.user.domain.dto.asset.AssetCategoryUpdateDTO;
 import com.usn.labhub.user.domain.dto.asset.AssetCreateDTO;
 import com.usn.labhub.user.domain.dto.asset.AssetFromInventoryDTO;
+import com.usn.labhub.user.domain.dto.asset.AssetMarkLostDTO;
+import com.usn.labhub.user.domain.dto.asset.AssetRecoverDTO;
+import com.usn.labhub.user.domain.dto.asset.AssetRetireDTO;
 import com.usn.labhub.user.domain.dto.asset.AssetUpdateDTO;
 import com.usn.labhub.user.domain.entity.asset.AssetCategoryRecord;
 import com.usn.labhub.user.domain.entity.asset.AssetConversionCommandRecord;
+import com.usn.labhub.user.domain.entity.asset.AssetLoanRecord;
 import com.usn.labhub.user.domain.entity.asset.AssetRecord;
 import com.usn.labhub.user.domain.entity.inventory.InventoryIssueBatchRecord;
 import com.usn.labhub.user.domain.entity.procurement.InventoryBalanceRecord;
@@ -190,6 +194,99 @@ public class AssetService {
             }
             support.audit(UUID.randomUUID().toString(), id, "UPDATE", null,
                     current.getStatus(), current.getStatus(), current.getProjectId(), null, null);
+            return support.asMap(asset(id));
+        });
+    }
+
+    @Transactional
+    public Map<String, Object> retire(Long id, String key, AssetRetireDTO request) {
+        access.requireAdmin();
+        return support.idempotent("RETIRE_ASSET:" + id, key, request, () -> {
+            AssetRecord current = mapper.selectAssetForUpdate(id);
+            if (current == null) {
+                throw AssetApiException.assetNotFound();
+            }
+            requireVersion(current.getVersion(), request.getAssetVersion());
+            if (!"IN_STOCK".equals(current.getStatus())) {
+                throw AssetApiException.assetStateConflict();
+            }
+            LocalDateTime now = LocalDateTime.now();
+            Long actorId = support.requiredUserId();
+            if (mapper.updateAssetStatus(id, request.getAssetVersion(),
+                    "IN_STOCK", "RETIRED", actorId, now) != 1) {
+                throw versionConflictAsset(id);
+            }
+            support.audit(key, id, "RETIRE", request.getReason(),
+                    "IN_STOCK", "RETIRED", current.getProjectId(), null, null);
+            return support.asMap(asset(id));
+        });
+    }
+
+    @Transactional
+    public Map<String, Object> markLost(Long id, String key, AssetMarkLostDTO request) {
+        access.requireAdmin();
+        return support.idempotent("MARK_LOST_ASSET:" + id, key, request, () -> {
+            AssetRecord current = mapper.selectAssetForUpdate(id);
+            if (current == null) {
+                throw AssetApiException.assetNotFound();
+            }
+            requireVersion(current.getVersion(), request.getAssetVersion());
+            String beforeStatus = current.getStatus();
+            LocalDateTime now = LocalDateTime.now();
+            Long actorId = support.requiredUserId();
+            Long loanId = null;
+            if ("BORROWED".equals(beforeStatus)) {
+                if (request.getLoanId() == null || request.getLoanVersion() == null) {
+                    throw AssetApiException.invalid();
+                }
+                AssetLoanRecord loan = mapper.selectAssetLoanForUpdate(request.getLoanId());
+                if (loan == null || !loan.getAssetId().equals(id)) {
+                    throw AssetApiException.loanNotFound();
+                }
+                if (!loan.getVersion().equals(request.getLoanVersion())) {
+                    throw versionConflictLoanAndAsset(id, request.getLoanId());
+                }
+                if (!"BORROWED".equals(loan.getStatus())) {
+                    throw AssetApiException.loanInvalidTransition();
+                }
+                if (mapper.markAssetLoanLost(loan.getId(), request.getLoanVersion(),
+                        actorId, now) != 1) {
+                    throw versionConflictLoanAndAsset(id, request.getLoanId());
+                }
+                loanId = loan.getId();
+            } else if (!"IN_STOCK".equals(beforeStatus)) {
+                throw AssetApiException.assetStateConflict();
+            }
+            if (mapper.updateAssetStatus(id, request.getAssetVersion(),
+                    beforeStatus, "LOST", actorId, now) != 1) {
+                throw versionConflictAsset(id);
+            }
+            support.audit(key, id, "MARK_LOST", request.getReason(),
+                    beforeStatus, "LOST", current.getProjectId(), loanId, null);
+            return support.asMap(asset(id));
+        });
+    }
+
+    @Transactional
+    public Map<String, Object> recover(Long id, String key, AssetRecoverDTO request) {
+        access.requireAdmin();
+        return support.idempotent("RECOVER_ASSET:" + id, key, request, () -> {
+            AssetRecord current = mapper.selectAssetForUpdate(id);
+            if (current == null) {
+                throw AssetApiException.assetNotFound();
+            }
+            requireVersion(current.getVersion(), request.getAssetVersion());
+            if (!"LOST".equals(current.getStatus())) {
+                throw AssetApiException.assetStateConflict();
+            }
+            LocalDateTime now = LocalDateTime.now();
+            if (mapper.recoverAsset(id, request.getAssetVersion(), request.getDisposition(),
+                    request.getLocation().trim(), request.getInspectionNote().trim(),
+                    support.requiredUserId(), now) != 1) {
+                throw versionConflictAsset(id);
+            }
+            support.audit(key, id, "RECOVER", request.getReason(),
+                    "LOST", request.getDisposition(), current.getProjectId(), null, null);
             return support.asMap(asset(id));
         });
     }
@@ -542,6 +639,15 @@ public class AssetService {
     private AssetApiException versionConflictAsset(Long id) {
         AssetRecord current = mapper.selectAssetById(id);
         return AssetApiException.versionConflict(current == null ? null : current.getVersion());
+    }
+
+    private AssetApiException versionConflictLoanAndAsset(Long assetId, Long loanId) {
+        AssetLoanRecord loan = mapper.selectAssetLoanById(loanId);
+        AssetRecord asset = mapper.selectAssetById(assetId);
+        Map<String, Object> versions = new LinkedHashMap<>();
+        versions.put("loanVersion", loan == null ? null : loan.getVersion());
+        versions.put("assetVersion", asset == null ? null : asset.getVersion());
+        return AssetApiException.versionConflict(versions);
     }
 
     private AssetVO decorate(AssetVO view) {

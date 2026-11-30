@@ -129,4 +129,39 @@ public class AssetApiException extends RuntimeException {
         return new AssetApiException(HttpStatus.BAD_REQUEST, "ASSET_RETURN_CONDITION_REQUIRED",
                 "损坏或缺件归还必须填写说明");
     }
+
+    public static AssetApiException maintenanceNotFound() {
+        return new AssetApiException(HttpStatus.NOT_FOUND, "ASSET_MAINTENANCE_NOT_FOUND",
+                "维护记录不存在或不可见");
+    }
+
+    public static AssetApiException maintenanceActiveExists() {
+        return new AssetApiException(HttpStatus.CONFLICT, "ASSET_MAINTENANCE_ACTIVE_EXISTS",
+                "该资产已存在进行中维护");
+    }
+
+    public static AssetApiException maintenanceInvalidTransition() {
+        return new AssetApiException(HttpStatus.CONFLICT, "ASSET_MAINTENANCE_INVALID_TRANSITION",
+                "维护状态不允许此操作");
+    }
+
+    public static AssetApiException maintenanceDenied() {
+        return new AssetApiException(HttpStatus.FORBIDDEN, "ASSET_MAINTENANCE_DENIED",
+                "无维护处理权限");
+    }
+
+    public static AssetApiException retireDenied() {
+        return new AssetApiException(HttpStatus.FORBIDDEN, "ASSET_RETIRE_DENIED",
+                "无退役或遗失处理权限");
+    }
+
+    public static AssetApiException maintenanceResultRequired() {
+        return new AssetApiException(HttpStatus.BAD_REQUEST, "ASSET_MAINTENANCE_RESULT_REQUIRED",
+                "维护完成必须填写结果与去向");
+    }
+
+    public static AssetApiException maintenanceDispositionInvalid() {
+        return new AssetApiException(HttpStatus.BAD_REQUEST, "ASSET_MAINTENANCE_DISPOSITION_INVALID",
+                "维护完成去向非法");
+    }
 }

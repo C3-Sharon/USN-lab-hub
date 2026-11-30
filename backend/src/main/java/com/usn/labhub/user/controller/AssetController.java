@@ -7,6 +7,9 @@ import com.usn.labhub.user.domain.dto.asset.AssetCategoryStatusDTO;
 import com.usn.labhub.user.domain.dto.asset.AssetCategoryUpdateDTO;
 import com.usn.labhub.user.domain.dto.asset.AssetCreateDTO;
 import com.usn.labhub.user.domain.dto.asset.AssetFromInventoryDTO;
+import com.usn.labhub.user.domain.dto.asset.AssetMarkLostDTO;
+import com.usn.labhub.user.domain.dto.asset.AssetRecoverDTO;
+import com.usn.labhub.user.domain.dto.asset.AssetRetireDTO;
 import com.usn.labhub.user.domain.dto.asset.AssetUpdateDTO;
 import com.usn.labhub.user.domain.vo.asset.AssetCategoryVO;
 import com.usn.labhub.user.domain.vo.asset.AssetPageVO;
@@ -112,5 +115,29 @@ public class AssetController {
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody AssetUpdateDTO request) {
         return Result.success(service.updateAsset(id, idempotencyKey, request));
+    }
+
+    @PostMapping("/assets/{id}/retire")
+    public Result<Map<String, Object>> retire(
+            @PathVariable Long id,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @Valid @RequestBody AssetRetireDTO request) {
+        return Result.success(service.retire(id, idempotencyKey, request));
+    }
+
+    @PostMapping("/assets/{id}/mark-lost")
+    public Result<Map<String, Object>> markLost(
+            @PathVariable Long id,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @Valid @RequestBody AssetMarkLostDTO request) {
+        return Result.success(service.markLost(id, idempotencyKey, request));
+    }
+
+    @PostMapping("/assets/{id}/recover")
+    public Result<Map<String, Object>> recover(
+            @PathVariable Long id,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @Valid @RequestBody AssetRecoverDTO request) {
+        return Result.success(service.recover(id, idempotencyKey, request));
     }
 }
