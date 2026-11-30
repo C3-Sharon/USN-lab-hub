@@ -857,6 +857,12 @@ onUnmounted(() => {
   align-items: center;
   gap: var(--usn-space-2);
   flex-wrap: wrap;
+  min-width: 0;
+}
+
+.detail-title-row .page-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .detail-section {

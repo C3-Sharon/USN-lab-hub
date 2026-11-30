@@ -790,6 +790,18 @@ const run = async () => {
       assert.ok(layout.includes("index: '/inventory/issue-settings'"))
     })
 
+    await test('项目筛选分页符合项目接口 50 上限', () => {
+      for (const file of [
+        'src/views/inventory/InventoryIssueList.vue',
+        'src/views/inventory/InventoryIssueEditor.vue',
+        'src/views/procurement/ProcurementEditor.vue'
+      ]) {
+        const source = readFileSync(path.join(frontendRoot, file), 'utf8')
+        assert.ok(source.includes('pageSize: 50'), `${file} 项目筛选分页应使用 pageSize: 50`)
+        assert.ok(!source.includes('pageSize: 100'), `${file} 项目筛选分页不得超过 50`)
+      }
+    })
+
     await test('页面具备桌面/移动布局与 1440/1280/390 三视口适配标记', () => {
       const list = readFileSync(views.list, 'utf8')
       const detail = readFileSync(views.detail, 'utf8')

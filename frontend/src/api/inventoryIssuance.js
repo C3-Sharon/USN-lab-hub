@@ -456,6 +456,8 @@ function mockAllocation(id, reservationId, batchId, quantity, unitCostSnapshot) 
   return { id, reservationId, batchId, quantity, unitCostSnapshot, version: 1 }
 }
 
+const MOCK_ACTIVE_EXPIRES_AT = addHoursIso(nowIso(), 72)
+
 const MOCK_REQUESTS = [
   {
     id: 2001,
@@ -474,7 +476,7 @@ const MOCK_REQUESTS = [
     submittedAt: '2026-11-22T10:00:00+08:00',
     approvedAt: '2026-11-22T10:00:00+08:00',
     issuedAt: null,
-    expiresAt: '2026-11-25T10:00:00+08:00',
+    expiresAt: MOCK_ACTIVE_EXPIRES_AT,
     version: 2,
     createTime: '2026-11-22T09:50:00+08:00',
     updateTime: '2026-11-22T10:00:00+08:00',
@@ -492,7 +494,7 @@ const MOCK_REQUESTS = [
       comment: null,
       requestIdempotencyId: 'mock-auto-2001'
     }],
-    reservations: [mockReservation(4001, 2001, 2011, 301, 5, RESERVATION_STATUS.ACTIVE, '2026-11-25T10:00:00+08:00', [mockAllocation(4101, 4001, 1102, 5, 18.0)])],
+    reservations: [mockReservation(4001, 2001, 2011, 301, 5, RESERVATION_STATUS.ACTIVE, MOCK_ACTIVE_EXPIRES_AT, [mockAllocation(4101, 4001, 1102, 5, 18.0)])],
     fulfillment: null,
     returns: []
   },
@@ -513,14 +515,14 @@ const MOCK_REQUESTS = [
     submittedAt: '2026-11-22T11:00:00+08:00',
     approvedAt: null,
     issuedAt: null,
-    expiresAt: '2026-11-25T11:00:00+08:00',
+    expiresAt: MOCK_ACTIVE_EXPIRES_AT,
     version: 2,
     createTime: '2026-11-22T10:50:00+08:00',
     updateTime: '2026-11-22T11:00:00+08:00',
     updatedBy: 2,
     lines: [mockLine(2021, 1, 304, 1, { reservedQuantity: 1 })],
     approvalRecords: [],
-    reservations: [mockReservation(4002, 2002, 2021, 304, 1, RESERVATION_STATUS.ACTIVE, '2026-11-25T11:00:00+08:00', [mockAllocation(4102, 4002, 1401, 1, 620)])],
+    reservations: [mockReservation(4002, 2002, 2021, 304, 1, RESERVATION_STATUS.ACTIVE, MOCK_ACTIVE_EXPIRES_AT, [mockAllocation(4102, 4002, 1401, 1, 620)])],
     fulfillment: null,
     returns: []
   },
@@ -729,14 +731,14 @@ const MOCK_REQUESTS = [
     submittedAt: '2026-11-22T15:00:00+08:00',
     approvedAt: null,
     issuedAt: null,
-    expiresAt: '2026-11-25T15:00:00+08:00',
+    expiresAt: MOCK_ACTIVE_EXPIRES_AT,
     version: 2,
     createTime: '2026-11-22T14:50:00+08:00',
     updateTime: '2026-11-22T15:00:00+08:00',
     updatedBy: 2,
     lines: [mockLine(2081, 1, 302, 20, { reservedQuantity: 20 })],
     approvalRecords: [],
-    reservations: [mockReservation(4008, 2008, 2081, 302, 20, RESERVATION_STATUS.ACTIVE, '2026-11-25T15:00:00+08:00', [mockAllocation(4108, 4008, 1201, 20, 0.12)])],
+    reservations: [mockReservation(4008, 2008, 2081, 302, 20, RESERVATION_STATUS.ACTIVE, MOCK_ACTIVE_EXPIRES_AT, [mockAllocation(4108, 4008, 1201, 20, 0.12)])],
     fulfillment: null,
     returns: []
   }
