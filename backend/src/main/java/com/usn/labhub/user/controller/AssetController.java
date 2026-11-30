@@ -6,6 +6,7 @@ import com.usn.labhub.user.domain.dto.asset.AssetCategoryCreateDTO;
 import com.usn.labhub.user.domain.dto.asset.AssetCategoryStatusDTO;
 import com.usn.labhub.user.domain.dto.asset.AssetCategoryUpdateDTO;
 import com.usn.labhub.user.domain.dto.asset.AssetCreateDTO;
+import com.usn.labhub.user.domain.dto.asset.AssetFromInventoryDTO;
 import com.usn.labhub.user.domain.dto.asset.AssetUpdateDTO;
 import com.usn.labhub.user.domain.vo.asset.AssetCategoryVO;
 import com.usn.labhub.user.domain.vo.asset.AssetPageVO;
@@ -76,6 +77,13 @@ public class AssetController {
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody AssetCreateDTO request) {
         return Result.success(service.createAsset(idempotencyKey, request));
+    }
+
+    @PostMapping("/assets/from-inventory")
+    public Result<Map<String, Object>> fromInventory(
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @Valid @RequestBody AssetFromInventoryDTO request) {
+        return Result.success(service.fromInventory(idempotencyKey, request));
     }
 
     @GetMapping("/assets")

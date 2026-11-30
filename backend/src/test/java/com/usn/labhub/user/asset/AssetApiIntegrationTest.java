@@ -17,6 +17,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -48,6 +49,8 @@ class AssetApiIntegrationTest {
     private JdbcTemplate jdbc;
     @MockBean
     private IAttendanceService attendanceService;
+
+    private long conversionComponentId;
 
     @BeforeEach
     void setUp() {
@@ -190,6 +193,42 @@ class AssetApiIntegrationTest {
                 HttpStatus.CONFLICT, "ASSET_SERIAL_NO_DUPLICATE");
     }
 
+    @Test
+    void fromInventoryConvertsOneUnreservedUnitAndReplays() {
+        String admin = token(login("admin", "admin123"));
+        String member = token(login("20260001", "20260001"));
+        long categoryId = createCategory(admin, "DEV", "开发板");
+        long batchId = seedConversionBatch();
+
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("batchId", batchId);
+        body.put("name", "STM32 开发板");
+        body.put("categoryId", categoryId);
+        body.put("model", "STM32F103");
+        body.put("serialNo", "ST-CONV-001");
+        body.put("location", "A201-柜-09");
+        body.put("responsibleUserId", 1);
+        body.put("reason", "模块一件一号资产化");
+
+        Map<String, Object> created = data(post("/api/assets/from-inventory", admin, "conv-1", body));
+        assertTrue(created.get("assetNo").toString().matches("AST-\\d{4}-\\d{6}"));
+        assertEquals("IN_STOCK", created.get("status"));
+        assertEquals("PURCHASE", created.get("purchaseSource"));
+        assertEquals(batchId, ((Number) created.get("sourceInventoryBatchId")).longValue());
+        assertNotNull(created.get("sourceMovementId"));
+        assertNotNull(created.get("purchaseRequestId"));
+
+        Map<String, Object> replay = data(post("/api/assets/from-inventory", admin, "conv-1", body));
+        assertEquals(created.get("id"), replay.get("id"));
+        assertEquals(Boolean.TRUE, replay.get("idempotentReplay"));
+
+        assertBalance(batchId);
+        assertConversionTrace(batchId);
+
+        assertReason(post("/api/assets/from-inventory", member, "conv-2", body),
+                HttpStatus.FORBIDDEN, "ASSET_OPERATION_DENIED");
+    }
+
     private long createCategory(String admin, String code, String name) {
         return ((Number) data(post("/api/asset-categories", admin, "cat-" + code,
                 Map.of("code", code, "name", name, "sortOrder", 10))).get("id")).longValue();
@@ -227,6 +266,116 @@ class AssetApiIntegrationTest {
                          '$2a$10$.D/2kDKLyVtgEABJGOO4dODj1TRUq9ZSwQ3jlAYSfbbwbR3FhLGLO',1,1,1,1)
                 """);
         jdbc.update("INSERT INTO sys_user_role(user_id,role_id) VALUES(101,4)");
+    }
+
+    private long seedConversionBatch() {
+        jdbc.update("""
+                INSERT INTO lab_component_category(
+                    code,name,normalized_name,parent_scope_id,level,path,created_by,updated_by
+                ) VALUES('ASSET_CONV','资产转换测试','资产转换测试',0,1,'/ASSET_CONV/',1,1)
+                """);
+        Long componentCategoryId = jdbc.queryForObject(
+                "SELECT id FROM lab_component_category WHERE code='ASSET_CONV'", Long.class);
+        jdbc.update("""
+                INSERT INTO lab_component_manufacturer(code,name,normalized_name,created_by,updated_by)
+                VALUES('ASSET_CONV_MFR','转换制造商','转换制造商',1,1)
+                """);
+        Long manufacturerId = jdbc.queryForObject(
+                "SELECT id FROM lab_component_manufacturer WHERE code='ASSET_CONV_MFR'", Long.class);
+        jdbc.update("""
+                INSERT INTO lab_component(
+                    catalog_code,name,manufacturer_id,mpn,normalized_mpn,category_id,
+                    package_type,base_unit,status,created_by,updated_by
+                ) VALUES('CMP-CONV','STM32开发板',?,'CONV-R-001','CONV-R-001',?,'LQFP','PCS','ACTIVE',1,1)
+                """, manufacturerId, componentCategoryId);
+        conversionComponentId = jdbc.queryForObject(
+                "SELECT id FROM lab_component WHERE catalog_code='CMP-CONV'", Long.class);
+
+        jdbc.update("""
+                INSERT INTO lab_procurement_order(
+                    purchase_no,title,requester_id,requester_name,currency,
+                    item_subtotal,shipping_amount,discount_amount,payable_amount,
+                    status,approval_required,approval_policy_version,created_by,updated_by
+                ) VALUES('PUR-ASSET-CONV','资产转换事实',1,'system','CNY',
+                         100.00,0.00,0.00,100.00,'RECEIVED',0,1,1,1)
+                """);
+        Long orderId = jdbc.queryForObject(
+                "SELECT id FROM lab_procurement_order WHERE purchase_no='PUR-ASSET-CONV'", Long.class);
+        jdbc.update("""
+                INSERT INTO lab_procurement_order_line(
+                    order_id,line_no,component_id,component_name,unit,
+                    ordered_quantity,unit_price,line_subtotal,allocated_net_amount,
+                    effective_unit_cost,received_quantity,version
+                ) VALUES(?,1,?,'STM32开发板','PCS',10.000,10.0000,100.00,100.00,10.0000,10.000,1)
+                """, orderId, conversionComponentId);
+        Long orderLineId = jdbc.queryForObject(
+                "SELECT id FROM lab_procurement_order_line WHERE order_id=?", Long.class, orderId);
+        jdbc.update("""
+                INSERT INTO lab_procurement_receipt(
+                    receipt_no,order_id,status,received_at,receiver_id,receiver_name,
+                    confirmed_at,version,created_by,updated_by,active_draft_slot
+                ) VALUES('REC-ASSET-CONV',?,'CONFIRMED',CURRENT_TIMESTAMP,1,'system',
+                         CURRENT_TIMESTAMP,1,1,1,NULL)
+                """, orderId);
+        Long receiptId = jdbc.queryForObject(
+                "SELECT id FROM lab_procurement_receipt WHERE receipt_no='REC-ASSET-CONV'", Long.class);
+        jdbc.update("""
+                INSERT INTO lab_procurement_receipt_line(
+                    receipt_id,order_line_id,component_id,quantity,unit,version
+                ) VALUES(?,?,?,10.000,'PCS',1)
+                """, receiptId, orderLineId, conversionComponentId);
+        Long receiptLineId = jdbc.queryForObject(
+                "SELECT id FROM lab_procurement_receipt_line WHERE receipt_id=?", Long.class, receiptId);
+        jdbc.update("""
+                INSERT INTO lab_component_inventory_balance(
+                    component_id,on_hand_quantity,reserved_quantity,unit,version,update_time
+                ) VALUES(?,10.000,0.000,'PCS',1,CURRENT_TIMESTAMP)
+                """, conversionComponentId);
+        jdbc.update("""
+                INSERT INTO lab_inventory_batch(
+                    batch_no,component_id,source_receipt_line_id,
+                    initial_quantity,current_quantity,reserved_quantity,unit,unit_cost,status,created_by
+                ) VALUES('BAT-ASSET-CONV',?,?,10.000,10.000,0.000,'PCS',10.0000,'AVAILABLE',1)
+                """, conversionComponentId, receiptLineId);
+        return jdbc.queryForObject(
+                "SELECT id FROM lab_inventory_batch WHERE batch_no='BAT-ASSET-CONV'", Long.class);
+    }
+
+    private void assertBalance(long batchId) {
+        BigDecimal onHand = jdbc.queryForObject(
+                "SELECT on_hand_quantity FROM lab_component_inventory_balance WHERE component_id=?",
+                BigDecimal.class, conversionComponentId);
+        BigDecimal current = jdbc.queryForObject(
+                "SELECT current_quantity FROM lab_inventory_batch WHERE id=?",
+                BigDecimal.class, batchId);
+        assertEquals(0, onHand.compareTo(new BigDecimal("9.000")));
+        assertEquals(0, current.compareTo(new BigDecimal("9.000")));
+    }
+
+    private void assertConversionTrace(long batchId) {
+        String movementType = jdbc.queryForObject(
+                "SELECT movement_type FROM lab_inventory_movement WHERE movement_type='ASSET_CONVERSION_OUT' AND batch_id=?",
+                String.class, batchId);
+        String sourceType = jdbc.queryForObject(
+                "SELECT source_type FROM lab_inventory_movement WHERE movement_type='ASSET_CONVERSION_OUT' AND batch_id=?",
+                String.class, batchId);
+        Long sourceId = jdbc.queryForObject(
+                "SELECT source_id FROM lab_inventory_movement WHERE movement_type='ASSET_CONVERSION_OUT' AND batch_id=?",
+                Long.class, batchId);
+        BigDecimal balanceBefore = jdbc.queryForObject(
+                "SELECT balance_before FROM lab_inventory_movement WHERE movement_type='ASSET_CONVERSION_OUT' AND batch_id=?",
+                BigDecimal.class, batchId);
+        BigDecimal balanceAfter = jdbc.queryForObject(
+                "SELECT balance_after FROM lab_inventory_movement WHERE movement_type='ASSET_CONVERSION_OUT' AND batch_id=?",
+                BigDecimal.class, batchId);
+        Long commandId = jdbc.queryForObject(
+                "SELECT id FROM lab_asset_conversion_command WHERE batch_id=?",
+                Long.class, batchId);
+        assertEquals("ASSET_CONVERSION_OUT", movementType);
+        assertEquals("ASSET_CONVERSION_COMMAND", sourceType);
+        assertEquals(commandId, sourceId);
+        assertEquals(0, balanceBefore.compareTo(new BigDecimal("10.000")));
+        assertEquals(0, balanceAfter.compareTo(new BigDecimal("9.000")));
     }
 
     private ResponseEntity<Map> login(String memberId, String password) {

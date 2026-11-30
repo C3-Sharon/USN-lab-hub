@@ -7,20 +7,30 @@ import com.usn.labhub.user.domain.dto.asset.AssetCategoryCreateDTO;
 import com.usn.labhub.user.domain.dto.asset.AssetCategoryStatusDTO;
 import com.usn.labhub.user.domain.dto.asset.AssetCategoryUpdateDTO;
 import com.usn.labhub.user.domain.dto.asset.AssetCreateDTO;
+import com.usn.labhub.user.domain.dto.asset.AssetFromInventoryDTO;
 import com.usn.labhub.user.domain.dto.asset.AssetUpdateDTO;
 import com.usn.labhub.user.domain.entity.asset.AssetCategoryRecord;
+import com.usn.labhub.user.domain.entity.asset.AssetConversionCommandRecord;
 import com.usn.labhub.user.domain.entity.asset.AssetRecord;
+import com.usn.labhub.user.domain.entity.inventory.InventoryIssueBatchRecord;
+import com.usn.labhub.user.domain.entity.procurement.InventoryBalanceRecord;
+import com.usn.labhub.user.domain.entity.procurement.InventoryMovementRecord;
 import com.usn.labhub.user.domain.vo.asset.AssetCategoryVO;
 import com.usn.labhub.user.domain.vo.asset.AssetPageVO;
 import com.usn.labhub.user.domain.vo.asset.AssetVO;
 import com.usn.labhub.user.mapper.AssetMapper;
+import com.usn.labhub.user.mapper.InventoryIssueMapper;
+import com.usn.labhub.user.mapper.ProcurementMapper;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -42,11 +52,17 @@ public class AssetService {
             "location", "a.location");
 
     private final AssetMapper mapper;
+    private final ProcurementMapper procurementMapper;
+    private final InventoryIssueMapper inventoryIssueMapper;
     private final AssetAccessPolicy access;
     private final AssetSupport support;
 
-    public AssetService(AssetMapper mapper, AssetAccessPolicy access, AssetSupport support) {
+    public AssetService(AssetMapper mapper, ProcurementMapper procurementMapper,
+                        InventoryIssueMapper inventoryIssueMapper,
+                        AssetAccessPolicy access, AssetSupport support) {
         this.mapper = mapper;
+        this.procurementMapper = procurementMapper;
+        this.inventoryIssueMapper = inventoryIssueMapper;
         this.access = access;
         this.support = support;
     }
@@ -117,6 +133,13 @@ public class AssetService {
         access.requireManage();
         return support.idempotent("CREATE_ASSET", key, request,
                 () -> createAssetValue(key, request));
+    }
+
+    @Transactional
+    public Map<String, Object> fromInventory(String key, AssetFromInventoryDTO request) {
+        access.requireManage();
+        return support.idempotent("CONVERT_ASSET_FROM_INVENTORY", key, request,
+                () -> convertFromInventoryValue(key, request));
     }
 
     public AssetVO asset(Long id) {
@@ -295,6 +318,137 @@ public class AssetService {
         return support.asMap(asset(row.getId()));
     }
 
+    private Map<String, Object> convertFromInventoryValue(String key,
+                                                          AssetFromInventoryDTO request) {
+        InventoryIssueBatchRecord batch = inventoryIssueMapper.selectBatch(request.getBatchId());
+        if (batch == null || !"AVAILABLE".equals(batch.getStatus())) {
+            throw AssetApiException.batchNotFound();
+        }
+        Long componentId = batch.getComponentId();
+        String reason = request.getReason().trim();
+        LocalDateTime dbNow = inventoryIssueMapper.selectCurrentTimestamp();
+
+        List<InventoryBalanceRecord> balances =
+                procurementMapper.selectInventoryBalancesForUpdate(List.of(componentId));
+        if (balances.isEmpty()) {
+            throw AssetApiException.inventoryReservedStockProtected();
+        }
+        InventoryBalanceRecord balance = balances.get(0);
+        List<InventoryIssueBatchRecord> locked =
+                inventoryIssueMapper.selectBatchesForUpdateByIds(List.of(batch.getId()));
+        if (locked.isEmpty()) {
+            throw AssetApiException.batchNotFound();
+        }
+        InventoryIssueBatchRecord lockedBatch = locked.get(0);
+
+        BigDecimal one = BigDecimal.ONE;
+        if (inventoryIssueMapper.writeOffBalance(componentId, one, dbNow) != 1
+                || inventoryIssueMapper.writeOffBatch(batch.getId(), one) != 1) {
+            throw AssetApiException.inventoryReservedStockProtected();
+        }
+
+        BigDecimal before = balance.getOnHandQuantity();
+        BigDecimal after = before.subtract(one);
+
+        InventoryMovementRecord movement = new InventoryMovementRecord();
+        movement.setMovementNo(number("MOV", dbNow.toLocalDate()));
+        movement.setMovementType("ASSET_CONVERSION_OUT");
+        movement.setComponentId(componentId);
+        movement.setBatchId(batch.getId());
+        movement.setSourceType("ASSET_CONVERSION_COMMAND");
+        movement.setSourceId(-1L);
+        movement.setQuantityDelta(one.negate());
+        movement.setBalanceBefore(before);
+        movement.setBalanceAfter(after);
+        movement.setUnit(lockedBatch.getUnit());
+        movement.setUnitCost(lockedBatch.getUnitCost());
+        movement.setReason(reason);
+        movement.setOperatorId(support.requiredUserId());
+        movement.setOccurredAt(dbNow);
+        movement.setRequestId(key);
+        procurementMapper.insertInventoryMovementTyped(movement);
+
+        AssetConversionCommandRecord command = new AssetConversionCommandRecord();
+        command.setCommandNo(number("CNV", dbNow.toLocalDate()));
+        command.setComponentId(componentId);
+        command.setBatchId(batch.getId());
+        command.setQuantity(one);
+        command.setUnit(lockedBatch.getUnit());
+        command.setReason(reason);
+        command.setOperatorId(support.requiredUserId());
+        command.setOccurredAt(dbNow);
+        command.setMovementId(movement.getId());
+        command.setRequestId(key);
+        command.setCreatedBy(support.requiredUserId());
+        command.setCreateTime(dbNow);
+        mapper.insertAssetConversionCommand(command);
+        procurementMapper.updateInventoryMovementSourceId(movement.getId(), command.getId());
+
+        Long orderId = mapper.selectProcurementOrderIdByBatch(batch.getId());
+        String purchaseSource;
+        String purchaseSourceNote;
+        Long purchaseRequestId;
+        LocalDate purchaseDate;
+        BigDecimal purchasePrice;
+        if (orderId != null) {
+            purchaseSource = "PURCHASE";
+            purchaseSourceNote = null;
+            purchaseRequestId = orderId;
+            purchaseDate = null;
+            purchasePrice = lockedBatch.getUnitCost() == null ? null
+                    : lockedBatch.getUnitCost().setScale(2, RoundingMode.HALF_UP);
+        } else {
+            purchaseSource = trimToNull(request.getPurchaseSource());
+            if (purchaseSource == null) {
+                throw AssetApiException.conversionSourceRequired();
+            }
+            purchaseSourceNote = trimToNull(request.getPurchaseSourceNote());
+            purchaseRequestId = request.getPurchaseRequestId();
+            purchaseDate = request.getPurchaseDate();
+            purchasePrice = request.getPurchasePrice();
+        }
+        validateReferences(request.getCategoryId(), request.getResponsibleUserId(),
+                request.getProjectId(), purchaseSource, purchaseSourceNote, purchaseRequestId);
+
+        LocalDateTime now = LocalDateTime.now();
+        Long actorId = support.requiredUserId();
+        String serialNo = trimToNull(request.getSerialNo());
+        AssetRecord row = new AssetRecord();
+        row.setAssetNo("AST-PENDING-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12));
+        row.setName(request.getName().trim());
+        row.setCategoryId(request.getCategoryId());
+        row.setModel(trimToNull(request.getModel()));
+        row.setSerialNo(serialNo);
+        row.setNormalizedSerialNo(normalizeSerial(serialNo));
+        row.setLocation(request.getLocation().trim());
+        row.setStatus("IN_STOCK");
+        row.setResponsibleUserId(request.getResponsibleUserId());
+        row.setPurchaseSource(purchaseSource);
+        row.setPurchaseSourceNote(purchaseSourceNote);
+        row.setPurchaseRequestId(purchaseRequestId);
+        row.setPurchaseDate(purchaseDate);
+        row.setPurchasePrice(purchasePrice);
+        row.setProjectId(request.getProjectId());
+        row.setSourceInventoryBatchId(batch.getId());
+        row.setSourceMovementId(movement.getId());
+        row.setNotes(trimToNull(request.getNotes()));
+        row.setVersion(1);
+        row.setCreatedBy(actorId);
+        row.setUpdatedBy(actorId);
+        row.setCreateTime(now);
+        row.setUpdateTime(now);
+        try {
+            mapper.insertAsset(row);
+        } catch (DuplicateKeyException exception) {
+            throw AssetApiException.serialDuplicate();
+        }
+        String assetNo = "AST-%d-%06d".formatted(LocalDate.now().getYear(), row.getId());
+        mapper.updateAssetNo(row.getId(), assetNo);
+        support.audit(key, row.getId(), "CREATE", reason, null, "IN_STOCK",
+                row.getProjectId(), null, null);
+        return support.asMap(asset(row.getId()));
+    }
+
     private void validateReferences(Long categoryId, Long responsibleUserId, Long projectId,
                                     String purchaseSource, String purchaseSourceNote,
                                     Long purchaseRequestId) {
@@ -424,5 +578,11 @@ public class AssetService {
             }
         }
         return "asset:" + categoryCode + ":" + first;
+    }
+
+    private String number(String prefix, LocalDate date) {
+        String day = date.format(DateTimeFormatter.BASIC_ISO_DATE);
+        int suffix = Math.floorMod(UUID.randomUUID().hashCode(), 1_000_000);
+        return prefix + "-" + day + "-" + String.format(Locale.ROOT, "%06d", suffix);
     }
 }

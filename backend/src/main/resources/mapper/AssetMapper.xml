@@ -227,4 +227,22 @@
         )
     </insert>
 
+    <select id="selectProcurementOrderIdByBatch" resultType="long">
+        SELECT ol.order_id
+        FROM lab_inventory_batch b
+        INNER JOIN lab_procurement_receipt_line rl ON rl.id=b.source_receipt_line_id
+        INNER JOIN lab_procurement_order_line ol ON ol.id=rl.order_line_id
+        WHERE b.id=#{batchId}
+    </select>
+
+    <insert id="insertAssetConversionCommand" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO lab_asset_conversion_command(
+            command_no, component_id, batch_id, quantity, unit, reason,
+            operator_id, occurred_at, movement_id, request_id, created_by, create_time
+        ) VALUES(
+            #{commandNo}, #{componentId}, #{batchId}, #{quantity}, #{unit}, #{reason},
+            #{operatorId}, #{occurredAt}, #{movementId}, #{requestId}, #{createdBy}, #{createTime}
+        )
+    </insert>
+
 </mapper>

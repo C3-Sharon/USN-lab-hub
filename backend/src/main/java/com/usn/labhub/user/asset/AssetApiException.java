@@ -81,4 +81,19 @@ public class AssetApiException extends RuntimeException {
         return new AssetApiException(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER",
                 "仅采购来源为 PURCHASE 时可关联采购单");
     }
+
+    public static AssetApiException batchNotFound() {
+        return new AssetApiException(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER",
+                "库存批次不存在或不可用");
+    }
+
+    public static AssetApiException inventoryReservedStockProtected() {
+        return new AssetApiException(HttpStatus.CONFLICT,
+                "ASSET_INVENTORY_RESERVED_STOCK_PROTECTED", "库存可用量不足或已被预占");
+    }
+
+    public static AssetApiException conversionSourceRequired() {
+        return new AssetApiException(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER",
+                "来源批次无法追溯采购单，请指定资产来源");
+    }
 }

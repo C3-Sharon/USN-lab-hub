@@ -1,6 +1,7 @@
 package com.usn.labhub.user.mapper;
 
 import com.usn.labhub.user.domain.entity.asset.AssetCategoryRecord;
+import com.usn.labhub.user.domain.entity.asset.AssetConversionCommandRecord;
 import com.usn.labhub.user.domain.entity.asset.AssetRecord;
 import com.usn.labhub.user.domain.entity.experiment.IdempotencyRow;
 import com.usn.labhub.user.domain.vo.asset.AssetCategoryVO;
@@ -87,4 +88,8 @@ public interface AssetMapper {
                          @Param("maintenanceId") Long maintenanceId,
                          @Param("requestId") String requestId,
                          @Param("idempotencyKeyHash") String idempotencyKeyHash);
+
+    Long selectProcurementOrderIdByBatch(@Param("batchId") Long batchId);
+
+    int insertAssetConversionCommand(AssetConversionCommandRecord command);
 }
