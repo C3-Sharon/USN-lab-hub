@@ -21,6 +21,31 @@
         updated_by AS updatedBy, update_time AS updateTime
     </sql>
 
+    <sql id="assetViewColumns">
+        a.id, a.asset_no AS assetNo, a.name, a.category_id AS categoryId,
+        c.name AS categoryName, c.code AS categoryCode, a.model,
+        a.serial_no AS serialNo, a.location, a.status,
+        a.responsible_user_id AS responsibleUserId, u.username AS responsibleUserName,
+        a.purchase_source AS purchaseSource, a.purchase_source_note AS purchaseSourceNote,
+        a.purchase_request_id AS purchaseRequestId, a.purchase_date AS purchaseDate,
+        a.purchase_price AS purchasePrice, a.project_id AS projectId,
+        p.project_name AS projectName, a.source_inventory_batch_id AS sourceInventoryBatchId,
+        a.source_movement_id AS sourceMovementId, a.primary_media_id AS primaryMediaId,
+        a.notes, a.version, a.create_time AS createTime, a.update_time AS updateTime
+    </sql>
+
+    <sql id="assetVisibility">
+        <if test="!viewAll">
+            AND (
+                a.project_id IS NULL
+                OR EXISTS(
+                    SELECT 1 FROM lab_project_member pm
+                    WHERE pm.project_id=a.project_id AND pm.user_id=#{userId}
+                )
+            )
+        </if>
+    </sql>
+
     <select id="selectAssetById"
             resultType="com.usn.labhub.user.domain.entity.asset.AssetRecord">
         SELECT <include refid="assetColumns"/>
@@ -49,6 +74,23 @@
         )
     </insert>
 
+    <update id="updateAssetNo">
+        UPDATE lab_asset SET asset_no=#{assetNo}
+        WHERE id=#{id}
+    </update>
+
+    <update id="updateAsset">
+        UPDATE lab_asset
+        SET name=#{name}, category_id=#{categoryId}, model=#{model},
+            serial_no=#{serialNo}, normalized_serial_no=#{normalizedSerialNo},
+            location=#{location}, responsible_user_id=#{responsibleUserId},
+            purchase_source=#{purchaseSource}, purchase_source_note=#{purchaseSourceNote},
+            purchase_request_id=#{purchaseRequestId}, purchase_date=#{purchaseDate},
+            purchase_price=#{purchasePrice}, project_id=#{projectId}, notes=#{notes},
+            version=version+1, updated_by=#{updatedBy}, update_time=#{updateTime}
+        WHERE id=#{id} AND version=#{version}
+    </update>
+
     <select id="selectCategoryById"
             resultType="com.usn.labhub.user.domain.entity.asset.AssetCategoryRecord">
         SELECT <include refid="categoryColumns"/>
@@ -68,6 +110,120 @@
         ) VALUES(
             #{code}, #{name}, #{parentId}, #{status}, #{sortOrder}, #{version},
             #{createdBy}, #{createTime}, #{updatedBy}, #{updateTime}
+        )
+    </insert>
+
+    <select id="selectCategories"
+            resultType="com.usn.labhub.user.domain.vo.asset.AssetCategoryVO">
+        SELECT id, code, name, parent_id AS parentId, status, sort_order AS sortOrder,
+               version, create_time AS createTime, update_time AS updateTime
+        FROM lab_asset_category
+        ORDER BY sort_order ASC, id ASC
+    </select>
+
+    <select id="selectCategoryByCode"
+            resultType="com.usn.labhub.user.domain.entity.asset.AssetCategoryRecord">
+        SELECT <include refid="categoryColumns"/>
+        FROM lab_asset_category WHERE code=#{code}
+    </select>
+
+    <update id="updateCategory">
+        UPDATE lab_asset_category
+        SET name=#{name}, sort_order=#{sortOrder}, version=version+1,
+            updated_by=#{updatedBy}, update_time=#{updateTime}
+        WHERE id=#{id} AND version=#{version}
+    </update>
+
+    <update id="updateCategoryStatus">
+        UPDATE lab_asset_category
+        SET status=#{toStatus}, version=version+1,
+            updated_by=#{actorId}, update_time=#{now}
+        WHERE id=#{id} AND version=#{version} AND status=#{fromStatus}
+    </update>
+
+    <select id="countActiveAssetsByCategory" resultType="long">
+        SELECT COUNT(*) FROM lab_asset
+        WHERE category_id=#{categoryId} AND status IN ('IN_STOCK', 'BORROWED', 'MAINTENANCE')
+    </select>
+
+    <select id="selectAssetView"
+            resultType="com.usn.labhub.user.domain.vo.asset.AssetVO">
+        SELECT <include refid="assetViewColumns"/>
+        FROM lab_asset a
+        INNER JOIN lab_asset_category c ON c.id=a.category_id
+        INNER JOIN sys_user u ON u.id=a.responsible_user_id
+        LEFT JOIN lab_project p ON p.id=a.project_id
+        WHERE a.id=#{id}
+        <include refid="assetVisibility"/>
+    </select>
+
+    <sql id="assetFilters">
+        <include refid="assetVisibility"/>
+        <if test="categoryId != null">AND a.category_id=#{categoryId}</if>
+        <if test="status != null">AND a.status=#{status}</if>
+        <if test="projectId != null">AND a.project_id=#{projectId}</if>
+        <if test="responsibleUserId != null">AND a.responsible_user_id=#{responsibleUserId}</if>
+        <if test="keyword != null">
+            AND (a.asset_no LIKE CONCAT('%', #{keyword}, '%')
+                 OR a.name LIKE CONCAT('%', #{keyword}, '%')
+                 OR a.model LIKE CONCAT('%', #{keyword}, '%')
+                 OR a.serial_no LIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+    </sql>
+
+    <select id="countAssets" resultType="long">
+        SELECT COUNT(*) FROM lab_asset a
+        WHERE 1=1 <include refid="assetFilters"/>
+    </select>
+
+    <select id="selectAssets"
+            resultType="com.usn.labhub.user.domain.vo.asset.AssetVO">
+        SELECT <include refid="assetViewColumns"/>
+        FROM lab_asset a
+        INNER JOIN lab_asset_category c ON c.id=a.category_id
+        INNER JOIN sys_user u ON u.id=a.responsible_user_id
+        LEFT JOIN lab_project p ON p.id=a.project_id
+        WHERE 1=1 <include refid="assetFilters"/>
+        ORDER BY ${sortColumn} ${sortOrder}, a.id DESC
+        LIMIT #{pageSize} OFFSET #{offset}
+    </select>
+
+    <select id="countUserById" resultType="int">
+        SELECT COUNT(*) FROM sys_user WHERE id=#{id}
+    </select>
+
+    <select id="countProjectById" resultType="int">
+        SELECT COUNT(*) FROM lab_project WHERE id=#{id}
+    </select>
+
+    <insert id="claimIdempotency">
+        INSERT IGNORE INTO lab_request_idempotency(
+            actor_id, operation, idempotency_key, request_digest, status, create_time, update_time
+        ) VALUES(#{actorId}, #{operation}, #{key}, #{digest}, 'PROCESSING', #{now}, #{now})
+    </insert>
+
+    <select id="selectIdempotency"
+            resultType="com.usn.labhub.user.domain.entity.experiment.IdempotencyRow">
+        SELECT request_digest AS requestDigest, status, response_json AS responseJson
+        FROM lab_request_idempotency
+        WHERE actor_id=#{actorId} AND operation=#{operation} AND idempotency_key=#{key}
+    </select>
+
+    <update id="completeIdempotency">
+        UPDATE lab_request_idempotency
+        SET status='COMPLETED', response_code=200, response_json=#{responseJson}, update_time=#{now}
+        WHERE actor_id=#{actorId} AND operation=#{operation} AND idempotency_key=#{key}
+    </update>
+
+    <insert id="insertAssetAudit">
+        INSERT INTO lab_asset_audit(
+            asset_id, event_type, actor_id, actor_name, occurred_at, reason,
+            before_status, after_status, project_id, loan_id, maintenance_id,
+            request_id, idempotency_key_hash
+        ) VALUES(
+            #{assetId}, #{eventType}, #{actorId}, #{actorName}, #{occurredAt}, #{reason},
+            #{beforeStatus}, #{afterStatus}, #{projectId}, #{loanId}, #{maintenanceId},
+            #{requestId}, #{idempotencyKeyHash}
         )
     </insert>
 

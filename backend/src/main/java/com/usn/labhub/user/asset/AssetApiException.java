@@ -1,0 +1,84 @@
+package com.usn.labhub.user.asset;
+
+import lombok.Getter;
+import org.springframework.http.HttpStatus;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+@Getter
+public class AssetApiException extends RuntimeException {
+    private final HttpStatus status;
+    private final String reason;
+    private final Map<String, Object> data;
+
+    private AssetApiException(HttpStatus status, String reason, String message) {
+        this(status, reason, message, null);
+    }
+
+    private AssetApiException(HttpStatus status, String reason, String message,
+                              Map<String, Object> data) {
+        super(message);
+        this.status = status;
+        this.reason = reason;
+        this.data = data;
+    }
+
+    public static AssetApiException invalid() {
+        return new AssetApiException(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER", "参数错误");
+    }
+
+    public static AssetApiException operationDenied() {
+        return new AssetApiException(HttpStatus.FORBIDDEN, "ASSET_OPERATION_DENIED", "无资产维护权限");
+    }
+
+    public static AssetApiException categoryNotFound() {
+        return new AssetApiException(HttpStatus.NOT_FOUND, "ASSET_CATEGORY_NOT_FOUND", "资产分类不存在或不可见");
+    }
+
+    public static AssetApiException assetNotFound() {
+        return new AssetApiException(HttpStatus.NOT_FOUND, "ASSET_NOT_FOUND", "资产不存在或不可见");
+    }
+
+    public static AssetApiException categoryInvalid(String message) {
+        return new AssetApiException(HttpStatus.BAD_REQUEST, "ASSET_CATEGORY_INVALID", message);
+    }
+
+    public static AssetApiException categoryDuplicate(String message) {
+        return new AssetApiException(HttpStatus.CONFLICT, "ASSET_CATEGORY_INVALID", message);
+    }
+
+    public static AssetApiException categoryInUse() {
+        return new AssetApiException(HttpStatus.CONFLICT, "ASSET_CATEGORY_INVALID", "分类仍被在用资产引用");
+    }
+
+    public static AssetApiException serialInvalid() {
+        return new AssetApiException(HttpStatus.BAD_REQUEST, "ASSET_SERIAL_NO_INVALID", "资产序列号非法");
+    }
+
+    public static AssetApiException serialDuplicate() {
+        return new AssetApiException(HttpStatus.CONFLICT, "ASSET_SERIAL_NO_DUPLICATE", "资产序列号已存在");
+    }
+
+    public static AssetApiException versionConflict(Integer version) {
+        return new AssetApiException(HttpStatus.CONFLICT, "VERSION_CONFLICT", "数据已被更新，请刷新后重试",
+                Map.of("currentVersion", version));
+    }
+
+    public static AssetApiException idempotencyReused() {
+        return new AssetApiException(HttpStatus.CONFLICT, "IDEMPOTENCY_KEY_REUSED", "幂等键已用于不同请求");
+    }
+
+    public static AssetApiException projectInvalid() {
+        return new AssetApiException(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER", "关联项目不存在");
+    }
+
+    public static AssetApiException userInvalid() {
+        return new AssetApiException(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER", "责任人不存在");
+    }
+
+    public static AssetApiException purchaseReferenceInvalid() {
+        return new AssetApiException(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER",
+                "仅采购来源为 PURCHASE 时可关联采购单");
+    }
+}
