@@ -1,6 +1,6 @@
 # 实验室资产借用与维护 API 契约
 
-> 状态：REVIEW（D1-D10、后端与前端书面评审、负责人确认均未完成）\
+> 状态：REVIEW（前后端书面评审已完成；D1-D10 负责人确认与 W46 专项门恢复待完成）\
 > 候选版本：v1.0-draft\
 > 提议确认周：第 11 周（2026-W47 / M03-W04）\
 > 影响范围：API、权限、前端字段、数据库 V15 候选、通用媒体 `ownerType` additive 扩展\
@@ -28,7 +28,7 @@
 
 | 决策 | 推荐方案 | 取舍 |
 |---|---|---|
-| D1 模块/开发板转换 | 保持库存或经 STOCK_KEEPER/SYSTEM_ADMIN 一次性转为独立资产；每次按 `PCS/SET` 的 1 件转换，V15 同事务扣未预占可用量、写 `ASSET_CONVERSION_OUT`、创建资产并关联来源批次/流水；W47 不支持反向转库存 | 追溯完整，但需受控扩展 W46 流水 CHECK 与并发测试 |
+| D1 模块/开发板转换 | 保持库存或经 STOCK_KEEPER/SYSTEM_ADMIN 一次性转为独立资产；每次按 `PCS/SET` 的 1 件转换。V15 新增 `asset_conversion_command` 作为流水来源：同事务扣未预占可用量、写 `ASSET_CONVERSION_OUT`（`source_type=ASSET_CONVERSION_COMMAND`、`source_id=该命令 id`）、创建资产并回填 `sourceMovementId`；资产的 `purchaseSource/purchaseRequestId` 由来源批次对应的采购单派生，不能追溯时需负责人指定来源。W47 不支持反向转库存 | 追溯完整；以独立命令表避免资产↔流水循环引用，并受控扩展 W46 流水 CHECK 与并发测试 |
 | D2 借用审批 | 不设独立审批层；成员提交 `REQUESTED`，库管/管理员确认实物交接后才成为 `BORROWED` | 流程短；贵重资产若需审批应后续版本化策略，不在本周临时加角色 |
 | D3 预约/排队 | 不支持；同一资产同一时刻只允许一条进行中借用，重复申请返回 409 | 一致性简单；暂不满足未来预约场景 |
 | D4 逾期/损坏/遗失 | 只记录事实、原因、媒体和责任人，不生成应收款/罚款；逾期由数据库时间派生；遗失由管理员状态动作处理 | 可审计但不承担会计语义 |
@@ -53,7 +53,7 @@
 | `categoryId` | long | 是 | 必须为 ACTIVE 资产分类 | 不可空 | `21` |
 | `categoryName` | string | 响应 | 分类名称快照/联表展示 | 不可空 | `示波器` |
 | `model` | string | 否 | 1-120 | 未知为 null，不用空串 | `DS1054Z` |
-| `serialNo` | string | 否 | 1-120；非空值规范化后唯一 | 无厂商序列号为 null | `DS1ZA...` |
+| `serialNo` | string | 否 | 1-120；非空值规范化后唯一；V15 增加可空 `normalized_serial_no` 列 + 唯一索引（多个 NULL 允许） | 无厂商序列号为 null | `DS1ZA...` |
 | `location` | string | 是 | 1-200 | 不可空 | `A201-仪器柜-03` |
 | `status` | enum | 自动 | 见 §4 | 不可空 | `IN_STOCK` |
 | `availability` | enum | 响应 | AVAILABLE/HELD_FOR_HANDOVER/BORROWED/MAINTENANCE/RETIRED/LOST | 不可空 | `AVAILABLE` |
@@ -78,6 +78,8 @@
 | `createTime/updateTime` | datetime | 自动 | ISO 8601，Asia/Shanghai 展示 | 不可空 | `2026-11-25T10:00:00+08:00` |
 
 `assetNo`、已有借还/维护/审计记录、来源批次与来源流水不可编辑或物理删除。普通成员响应必须把 `purchaseSource`、`purchaseSourceNote`、`purchaseRequestId`、`purchaseDate`、`purchasePrice` 和采购附件相关字段置为 null 或从专用成员 VO 中省略；不得先返回再由前端隐藏。
+
+`serialNo` 的唯一性由 V15 的可空 `normalized_serial_no` 唯一索引保证，多个空序列号互不冲突；创建/编辑时后端规范化后落列，不依赖先查后插。
 
 ### 3.2 `AssetCategory`
 
@@ -113,16 +115,16 @@ IN_STOCK --confirm-handover--> BORROWED
 BORROWED --confirm-return(NORMAL)--> IN_STOCK
 BORROWED --confirm-return(DAMAGED/MISSING_PARTS)--> MAINTENANCE
 IN_STOCK --create-maintenance--> MAINTENANCE
-MAINTENANCE --complete(AVAILABLE)--> IN_STOCK
+MAINTENANCE --complete(IN_STOCK)--> IN_STOCK
 MAINTENANCE --complete(RETIRED, SYSTEM_ADMIN)--> RETIRED
 MAINTENANCE --cancel--> IN_STOCK
 IN_STOCK --retire(SYSTEM_ADMIN)--> RETIRED
 IN_STOCK/BORROWED --mark-lost(SYSTEM_ADMIN)--> LOST
-LOST --recover(SYSTEM_ADMIN, usable)--> IN_STOCK
-LOST --recover(SYSTEM_ADMIN, needs service)--> MAINTENANCE
+LOST --recover(SYSTEM_ADMIN, disposition=IN_STOCK)--> IN_STOCK
+LOST --recover(SYSTEM_ADMIN, disposition=MAINTENANCE)--> MAINTENANCE
 ```
 
-借出中禁止直接创建/开始维护或退役；必须先完成实物归还。唯一例外是管理员专用遗失处理：BORROWED→LOST 与借用单→LOST 在同一事务完成。维护中的资产不能直接退役，必须通过维护完成结果进入 RETIRED。`RETIRED` 不恢复；`LOST` 恢复必须填写原因、位置与检查结果。损坏归还的确认事务先结束借用保管，再原子创建维护记录，因此不存在“BORROWED 同时 MAINTENANCE”。
+借出中禁止直接创建/开始维护或退役；必须先完成实物归还。唯一例外是管理员专用遗失处理：BORROWED→LOST 与借用单→LOST 在同一事务完成。维护中的资产不能直接退役，必须通过维护完成结果进入 RETIRED。`RETIRED` 不恢复；`LOST` 恢复必须填写原因、位置、检查结果与 `disposition`（IN_STOCK/MAINTENANCE）。损坏归还的确认事务先结束借用保管，再原子创建维护记录，因此不存在“BORROWED 同时 MAINTENANCE”。
 
 ## 5. 借用与归还
 
@@ -152,7 +154,7 @@ LOST --recover(SYSTEM_ADMIN, needs service)--> MAINTENANCE
 | `version` | int | 自动/写入 | 乐观锁 |
 | 审计字段 | — | 自动 | 创建/更新时间 |
 
-同一资产只允许一条进行中借用，进行中定义为 `REQUESTED/BORROWED/RETURN_REQUESTED`；`RETURNED/CANCELED/LOST` 为借用终态。V15 必须用数据库唯一约束或等价生成列/活动占用表保证，不得只靠“先查后插”。
+同一资产只允许一条进行中借用，进行中定义为 `REQUESTED/BORROWED/RETURN_REQUESTED`；`RETURNED/CANCELED/LOST` 为借用终态。V15 必须用生成列唯一索引保证：`active_loan_asset_id = IF(status IN ('REQUESTED','BORROWED','RETURN_REQUESTED'), asset_id, NULL)` 加唯一索引（MySQL 无过滤唯一索引，多个 NULL 不冲突）；进行中维护同理 `IF(status IN ('CREATED','IN_PROGRESS'), asset_id, NULL)`。不得只靠“先查后插”。
 
 ### 5.2 动作与资产状态变化
 
@@ -163,7 +165,7 @@ LOST --recover(SYSTEM_ADMIN, needs service)--> MAINTENANCE
 | 确认交接 | STOCK_KEEPER/SYSTEM_ADMIN | REQUESTED、assetVersion/loanVersion 匹配 | BORROWED | IN_STOCK→BORROWED |
 | 发起归还 | 借用人；STOCK_KEEPER/SYSTEM_ADMIN 代办 | BORROWED | RETURN_REQUESTED | 仍 BORROWED |
 | 确认归还 | STOCK_KEEPER/SYSTEM_ADMIN | RETURN_REQUESTED、版本匹配 | RETURNED | 正常→IN_STOCK；异常→MAINTENANCE |
-| 标记遗失 | SYSTEM_ADMIN | BORROWED、版本匹配、reason 必填 | LOST | BORROWED→LOST |
+| 标记遗失 | SYSTEM_ADMIN | IN_STOCK（不带 loan）或 BORROWED（带 loanId/loanVersion）、版本匹配、reason 必填 | LOST | IN_STOCK/BORROWED→LOST |
 
 逾期不自动结束借用，也不自动改变资产状态；列表和详情用数据库时间计算 `overdue/overdueDurationMinutes`。逾期归还沿用同一归还流程并在审计中记录逾期时长。
 
@@ -203,6 +205,8 @@ LOST --recover(SYSTEM_ADMIN, needs service)--> MAINTENANCE
 
 创建维护记录要求资产为 IN_STOCK，并在同事务把资产置为 MAINTENANCE；损坏归还是唯一从 BORROWED 原子创建维护记录的入口。`start` 只接受 CREATED，指定处理人；`complete` 只接受 IN_PROGRESS；`cancel` 只接受 CREATED，已开始的维护不得删除或用取消抹掉，需完成并记录结果。所有记录追加保留，不可覆盖或物理删除，同一资产最多一条 CREATED/IN_PROGRESS 维护。
 
+维护 `complete` 的去向 `completionDisposition`：STOCK_KEEPER 只能提交 `IN_STOCK`，`RETIRED` 仅 SYSTEM_ADMIN 可提交。
+
 ## 7. 权限与可见范围
 
 | 操作 | SYSTEM_ADMIN | TEACHER | STOCK_KEEPER | MEMBER | GUEST |
@@ -215,7 +219,7 @@ LOST --recover(SYSTEM_ADMIN, needs service)--> MAINTENANCE
 | 确认交接/确认归还 | 可 | 不可 | 可 | 不可 | 不可 |
 | 发起归还 | 可 | 可（本人） | 可代办 | 可（本人） | 不可 |
 | 登记维护/报修 | 可 | 可 | 可 | 可见资产可报修 | 不可 |
-| 开始/完成/取消维护 | 可 | 不可 | 可 | 不可 | 不可 |
+| 开始/完成/取消维护 | 可 | 不可 | 可（complete 仅 IN_STOCK） | 不可 | 不可 |
 | 标记遗失/恢复/退役 | 可 | 不可 | 不可 | 不可 | 不可 |
 | 库存转资产 | 可 | 不可 | 可 | 不可 | 不可 |
 
@@ -227,12 +231,12 @@ LOST --recover(SYSTEM_ADMIN, needs service)--> MAINTENANCE
 
 - 所有资产可变命令携带 `assetVersion`；借用命令携带 `loanVersion`；维护命令携带 `maintenanceVersion`。
 - 条件更新必须同时匹配 id、version 和当前状态；零行更新返回 409 `VERSION_CONFLICT` 或稳定状态冲突，不得自动覆盖。
-- 确认交接锁定顺序建议：幂等记录→asset→loan；确认归还：幂等→asset→loan→待生成 maintenance；维护：幂等→asset→maintenance。D1 转换另遵循 W46 `balance→batch` 顺序后创建 asset，不得反向取锁。
+- 确认交接锁定顺序建议：幂等记录→asset→loan；确认归还：幂等→asset→loan→待生成 maintenance；维护：幂等→asset→maintenance。D1 转换按 W46 `balance→batch` 顺序锁库存，再写 `ASSET_CONVERSION_OUT` 与 `asset_conversion_command`，最后创建 asset 并回填 `sourceMovementId`，不得反向取锁。
 - 同一资产的进行中借用和进行中维护由数据库唯一约束兜底；维护与借用竞争只允许一个事务成功。
 
 ### 8.2 幂等
 
-创建资产/分类、库存转资产、借用申请、确认交接、发起/确认归还、取消、创建/开始/完成/取消维护、退役、遗失和恢复均要求 8-128 字符 `Idempotency-Key`。作用域为 `actorId + method + canonicalPath + key`：同 key/同请求摘要精确重放首次状态与事实 ID；同 key 换请求返回 409 `IDEMPOTENCY_KEY_REUSED`。
+创建资产/分类、库存转资产、借用申请、确认交接、发起/确认归还、取消、创建/开始/完成/取消维护、退役、遗失和恢复均要求 8-128 字符 `Idempotency-Key`。作用域为 `actorId + method + canonicalPath + key`：同 key/同请求摘要精确重放首次状态与事实 ID；同 key 换请求返回 409 `IDEMPOTENCY_KEY_REUSED`。`canonicalPath` 指规范化后的资源路径（如 `/api/assets/{id}`），不含查询串；实现须与现有 `lab_request_idempotency` 的 operation 归一化一致。
 
 ### 8.3 冲突语义
 
@@ -243,6 +247,8 @@ LOST --recover(SYSTEM_ADMIN, needs service)--> MAINTENANCE
 | 交接与维护创建竞争 | 一方成功；另一方 409 `ASSET_STATE_CONFLICT` | 不出现 BORROWED+MAINTENANCE |
 | 重复同 key | 精确重放 | 不重复写交接/审计/状态 |
 | 同 key 不同请求 | 409 `IDEMPOTENCY_KEY_REUSED` | 不产生新事实 |
+
+涉及多实体的写操作（confirm-handover 更新 loan+asset、confirm-return 更新 loan+asset 并可能新建 maintenance）在 409 冲突响应中必须返回所有受影响实体的 currentVersion，前端一次性刷新全部实体，禁止半刷新。
 
 ### 8.4 审计
 
@@ -255,6 +261,7 @@ LOST --recover(SYSTEM_ADMIN, needs service)--> MAINTENANCE
 - 资产图库最多 5 张 READY 图片；借还/维护证据按各记录上限管理且不计入图库上限。上传图库首图自动主图，`sortOrder` 0-9999。
 - 替换创建新 mediaId 并逻辑删除旧媒体；删除主图后选择最小 sortOrder 的 READY 图片，无图回确定性占位。
 - 已被借还或维护事实引用的证据媒体不可删除或替换；更正只能追加新 mediaId 和更正审计，避免历史记录指向被覆盖内容。
+- 借用/维护证据媒体不新增 ownerType，统一归属 `ASSET` 名下媒体；借还/维护通过 `asset_loan_media` / `asset_maintenance_media` 关联表引用 asset mediaId，关联表加 `(loanId,mediaId)` / `(maintenanceId,mediaId)` 唯一约束；被任一关联引用的媒体不可删除或替换。
 - 图片可选；无图不创建媒体记录，不调用外部图片服务。
 - 只有 SYSTEM_ADMIN/STOCK_KEEPER 可管理资产图库；可见资产的登录用户可读内容。
 - 图片 ACL 只决定图片读取，绝不扩大采购价格、来源或发票 ACL。
@@ -269,12 +276,12 @@ LOST --recover(SYSTEM_ADMIN, needs service)--> MAINTENANCE
 |---|---|---|---|
 | GET | `/api/assets` | page/pageSize、categoryId/status/projectId/responsibleUserId/keyword/sortBy/sortOrder；返回 `items/page/pageSize/total` | — |
 | POST | `/api/assets` | §3.1 可写字段；返回完整 Asset | key |
-| POST | `/api/assets/from-inventory` | batchId、name/category/location/responsible/project、batchVersion 不使用；服务端行锁+条件更新 | key |
+| POST | `/api/assets/from-inventory` | batchId、name/category/location/responsible/project；不接收 batchVersion（服务端 `SELECT ... FOR UPDATE` 锁 balance→batch 后条件扣减未预占可用量） | key |
 | GET | `/api/assets/{assetId}` | 权限收敛后的详情 | — |
 | PUT | `/api/assets/{assetId}` | 可编辑字段 + assetVersion | key + version |
 | POST | `/api/assets/{assetId}/retire` | assetVersion、reason | key + version |
 | POST | `/api/assets/{assetId}/mark-lost` | assetVersion、reason；BORROWED 时另带 loanId/loanVersion | key + version |
-| POST | `/api/assets/{assetId}/recover` | assetVersion、result、location、inspectionNote | key + version |
+| POST | `/api/assets/{assetId}/recover` | assetVersion、disposition(IN_STOCK/MAINTENANCE)、reason、location、inspectionNote | key + version |
 | GET/POST | `/api/asset-categories` | 分类树/创建 | POST key |
 | PUT | `/api/asset-categories/{id}` | name/sortOrder/version | key + version |
 | POST | `/api/asset-categories/{id}/deactivate|restore` | version、reason | key + version |
@@ -311,7 +318,7 @@ LOST --recover(SYSTEM_ADMIN, needs service)--> MAINTENANCE
 
 ### 10.4 错误 reason 草案
 
-- 400：`INVALID_PARAMETER / ASSET_CATEGORY_INVALID / ASSET_SERIAL_NO_INVALID / ASSET_DUE_AT_INVALID / ASSET_RETURN_CONDITION_REQUIRED / ASSET_MAINTENANCE_RESULT_REQUIRED / ASSET_CONVERSION_QUANTITY_INVALID`
+- 400：`INVALID_PARAMETER / ASSET_CATEGORY_INVALID / ASSET_SERIAL_NO_INVALID / ASSET_DUE_AT_INVALID / ASSET_RETURN_CONDITION_REQUIRED / ASSET_MAINTENANCE_RESULT_REQUIRED / ASSET_MAINTENANCE_DISPOSITION_INVALID`
 - 403：`ASSET_OPERATION_DENIED / ASSET_HANDOVER_DENIED / ASSET_MAINTENANCE_DENIED / ASSET_RETIRE_DENIED`
 - 404：`ASSET_NOT_FOUND / ASSET_CATEGORY_NOT_FOUND / ASSET_LOAN_NOT_FOUND / ASSET_MAINTENANCE_NOT_FOUND`；不存在与不可见相同
 - 409：`VERSION_CONFLICT / IDEMPOTENCY_KEY_REUSED / ASSET_NO_DUPLICATE / ASSET_SERIAL_NO_DUPLICATE / ASSET_STATE_CONFLICT / ASSET_LOAN_ACTIVE_EXISTS / ASSET_LOAN_INVALID_TRANSITION / ASSET_MAINTENANCE_ACTIVE_EXISTS / ASSET_MAINTENANCE_INVALID_TRANSITION / ASSET_CONCURRENT_CONFLICT / ASSET_INVENTORY_RESERVED_STOCK_PROTECTED`
@@ -391,7 +398,7 @@ Idempotency-Key: 01J-RETURN-001
 
 ## 12. V15 数据保留与实现前置门
 
-V15 候选只能 additive：新建 `asset_category/asset/asset_loan/asset_maintenance/asset_audit` 及必要媒体关联；扩展通用媒体 ownerType；若 D1 确认，受控重建库存流水 CHECK 以加入 `ASSET_CONVERSION_OUT`。不得修改 V1-V14 文件、删除/合并/重写 W45 `PROCUREMENT_RECEIPT_IN`、W46 `ISSUE_OUT/RETURN_IN/LOSS_OUT/SCRAP_OUT`、余额、批次、预占、发放或退回事实。
+V15 候选只能 additive：新建 `asset_category/asset/asset_loan/asset_maintenance/asset_audit`、证据媒体关联 `asset_loan_media/asset_maintenance_media`，以及 D1 确认后的 `asset_conversion_command`；为 asset 增加可空 `normalized_serial_no` 唯一索引；为 asset_loan/asset_maintenance 增加生成列唯一索引（唯一进行中约束）；扩展通用媒体 ownerType 为 ASSET；若 D1 确认，受控重建库存流水 CHECK 以加入 `ASSET_CONVERSION_OUT`（`source_type=ASSET_CONVERSION_COMMAND`）。这些改动只在 V15 新迁移内做 DROP+ADD，不修改 V1-V14 文件。不得删除/合并/重写 W45 `PROCUREMENT_RECEIPT_IN`、W46 `ISSUE_OUT/RETURN_IN/LOSS_OUT/SCRAP_OUT`、余额、批次、预占、发放或退回事实。
 
 后端实现前必须展示并由负责人确认：表/索引/唯一进行中约束、固定锁序、DDL 失败恢复、V1→V15 与含真实 V14 事实的 V14→V15 保留验证。W46 专项门未 VERIFIED 时，不得创建 V15 或资产实现分支。
 
@@ -412,10 +419,11 @@ V15 候选只能 additive：新建 `asset_category/asset/asset_loan/asset_mainte
 
 ## 14. REVIEW → FROZEN 清单
 
-- [ ] 后端逐项书面评审 V15、模型、状态机、唯一约束、锁/幂等、权限/成本、媒体、错误语义
-- [ ] 前端逐项书面评审页面复用、字段/占位、状态、冲突、权限、真实联调与三视口
+- [x] 后端逐项书面评审 V15、模型、状态机、唯一约束、锁/幂等、权限/成本、媒体、错误语义
+- [x] 前端逐项书面评审页面复用、字段/占位、状态、冲突、权限、真实联调与三视口
 - [ ] 负责人确认 D1-D10
-- [ ] 产品在同一 PR 吸收必须改约条款
+- [ ] 产品在同一 PR 吸收前后端必须改约条款（本稿已吸收，待负责人确认）
+- [ ] 负责人确认 D1 转换命令表与生成列唯一约束方案
 - [ ] W46 专项门恢复计划已明确；后端/前端未提前创建实现分支
 - [ ] 契约状态、索引与周文档同步改为 FROZEN
 
