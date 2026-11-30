@@ -65,6 +65,11 @@ public class AssetApiException extends RuntimeException {
                 Map.of("currentVersion", version));
     }
 
+    public static AssetApiException versionConflict(Map<String, Object> versions) {
+        return new AssetApiException(HttpStatus.CONFLICT, "VERSION_CONFLICT", "数据已被更新，请刷新后重试",
+                versions);
+    }
+
     public static AssetApiException idempotencyReused() {
         return new AssetApiException(HttpStatus.CONFLICT, "IDEMPOTENCY_KEY_REUSED", "幂等键已用于不同请求");
     }
@@ -95,5 +100,33 @@ public class AssetApiException extends RuntimeException {
     public static AssetApiException conversionSourceRequired() {
         return new AssetApiException(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER",
                 "来源批次无法追溯采购单，请指定资产来源");
+    }
+
+    public static AssetApiException loanNotFound() {
+        return new AssetApiException(HttpStatus.NOT_FOUND, "ASSET_LOAN_NOT_FOUND", "借用记录不存在或不可见");
+    }
+
+    public static AssetApiException loanActiveExists() {
+        return new AssetApiException(HttpStatus.CONFLICT, "ASSET_LOAN_ACTIVE_EXISTS",
+                "该资产已存在进行中借用");
+    }
+
+    public static AssetApiException loanInvalidTransition() {
+        return new AssetApiException(HttpStatus.CONFLICT, "ASSET_LOAN_INVALID_TRANSITION",
+                "借用状态不允许此操作");
+    }
+
+    public static AssetApiException assetStateConflict() {
+        return new AssetApiException(HttpStatus.CONFLICT, "ASSET_STATE_CONFLICT", "资产状态不允许此操作");
+    }
+
+    public static AssetApiException dueAtInvalid() {
+        return new AssetApiException(HttpStatus.BAD_REQUEST, "ASSET_DUE_AT_INVALID",
+                "预计归还时间必须晚于当前时间");
+    }
+
+    public static AssetApiException returnConditionRequired() {
+        return new AssetApiException(HttpStatus.BAD_REQUEST, "ASSET_RETURN_CONDITION_REQUIRED",
+                "损坏或缺件归还必须填写说明");
     }
 }

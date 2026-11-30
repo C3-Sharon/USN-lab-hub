@@ -2,6 +2,8 @@ package com.usn.labhub.user.mapper;
 
 import com.usn.labhub.user.domain.entity.asset.AssetCategoryRecord;
 import com.usn.labhub.user.domain.entity.asset.AssetConversionCommandRecord;
+import com.usn.labhub.user.domain.entity.asset.AssetLoanRecord;
+import com.usn.labhub.user.domain.entity.asset.AssetMaintenanceRecord;
 import com.usn.labhub.user.domain.entity.asset.AssetRecord;
 import com.usn.labhub.user.domain.entity.experiment.IdempotencyRow;
 import com.usn.labhub.user.domain.vo.asset.AssetCategoryVO;
@@ -92,4 +94,85 @@ public interface AssetMapper {
     Long selectProcurementOrderIdByBatch(@Param("batchId") Long batchId);
 
     int insertAssetConversionCommand(AssetConversionCommandRecord command);
+
+    int insertAssetLoan(AssetLoanRecord loan);
+
+    AssetLoanRecord selectAssetLoanById(@Param("id") Long id);
+
+    AssetLoanRecord selectAssetLoanForUpdate(@Param("id") Long id);
+
+    String selectUsernameById(@Param("id") Long id);
+
+    String selectProjectNameById(@Param("id") Long id);
+
+    LocalDateTime selectCurrentTimestamp();
+
+    int countProjectMember(@Param("projectId") Long projectId, @Param("userId") Long userId);
+
+    int cancelAssetLoan(@Param("id") Long id, @Param("version") Integer version,
+                        @Param("cancelReason") String cancelReason,
+                        @Param("canceledBy") Long canceledBy,
+                        @Param("canceledAt") LocalDateTime canceledAt,
+                        @Param("actorId") Long actorId, @Param("now") LocalDateTime now);
+
+    int handoverAssetLoan(@Param("id") Long id, @Param("version") Integer version,
+                          @Param("condition") String condition,
+                          @Param("handedOverBy") Long handedOverBy,
+                          @Param("handedOverAt") LocalDateTime handedOverAt,
+                          @Param("actorId") Long actorId, @Param("now") LocalDateTime now);
+
+    int requestReturnAssetLoan(@Param("id") Long id, @Param("version") Integer version,
+                               @Param("condition") String condition,
+                               @Param("note") String note,
+                               @Param("requestedAt") LocalDateTime requestedAt,
+                               @Param("actorId") Long actorId, @Param("now") LocalDateTime now);
+
+    int confirmReturnAssetLoan(@Param("id") Long id, @Param("version") Integer version,
+                               @Param("acceptedCondition") String acceptedCondition,
+                               @Param("acceptedNote") String acceptedNote,
+                               @Param("acceptedBy") Long acceptedBy,
+                               @Param("acceptedAt") LocalDateTime acceptedAt,
+                               @Param("actorId") Long actorId, @Param("now") LocalDateTime now);
+
+    int updateAssetStatus(@Param("id") Long id, @Param("version") Integer version,
+                          @Param("fromStatus") String fromStatus,
+                          @Param("toStatus") String toStatus,
+                          @Param("actorId") Long actorId, @Param("now") LocalDateTime now);
+
+    int insertAssetMaintenance(AssetMaintenanceRecord maintenance);
+
+    long countReadyAssetMedia(@Param("assetId") Long assetId,
+                              @Param("mediaIds") List<Long> mediaIds);
+
+    int insertAssetLoanMedia(@Param("loanId") Long loanId,
+                             @Param("mediaId") Long mediaId,
+                             @Param("role") String role);
+
+    List<Long> selectLoanMediaIds(@Param("loanId") Long loanId, @Param("role") String role);
+
+    long countAssetLoans(@Param("userId") Long userId, @Param("viewAll") boolean viewAll,
+                         @Param("status") String status, @Param("assetId") Long assetId,
+                         @Param("borrowerUserId") Long borrowerUserId,
+                         @Param("projectId") Long projectId,
+                         @Param("overdue") Boolean overdue,
+                         @Param("dueAtFrom") LocalDateTime dueAtFrom,
+                         @Param("dueAtTo") LocalDateTime dueAtTo,
+                         @Param("keyword") String keyword,
+                         @Param("now") LocalDateTime now);
+
+    List<AssetLoanRecord> selectAssetLoans(@Param("userId") Long userId,
+                                           @Param("viewAll") boolean viewAll,
+                                           @Param("status") String status,
+                                           @Param("assetId") Long assetId,
+                                           @Param("borrowerUserId") Long borrowerUserId,
+                                           @Param("projectId") Long projectId,
+                                           @Param("overdue") Boolean overdue,
+                                           @Param("dueAtFrom") LocalDateTime dueAtFrom,
+                                           @Param("dueAtTo") LocalDateTime dueAtTo,
+                                           @Param("keyword") String keyword,
+                                           @Param("now") LocalDateTime now,
+                                           @Param("sortColumn") String sortColumn,
+                                           @Param("sortOrder") String sortOrder,
+                                           @Param("offset") int offset,
+                                           @Param("pageSize") int pageSize);
 }

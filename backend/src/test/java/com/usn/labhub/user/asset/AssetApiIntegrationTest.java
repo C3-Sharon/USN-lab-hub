@@ -18,6 +18,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -64,8 +65,8 @@ class AssetApiIntegrationTest {
         jdbc.update("DELETE FROM lab_asset_audit");
         jdbc.update("DELETE FROM lab_asset_loan_media");
         jdbc.update("DELETE FROM lab_asset_maintenance_media");
-        jdbc.update("DELETE FROM lab_asset_loan");
         jdbc.update("DELETE FROM lab_asset_maintenance");
+        jdbc.update("DELETE FROM lab_asset_loan");
         jdbc.update("DELETE FROM lab_asset_conversion_command");
         jdbc.update("DELETE FROM lab_asset");
         jdbc.update("DELETE FROM lab_asset_category");
@@ -229,6 +230,144 @@ class AssetApiIntegrationTest {
                 HttpStatus.FORBIDDEN, "ASSET_OPERATION_DENIED");
     }
 
+    @Test
+    void loanLifecycleHappyPathAndReplay() {
+        String admin = token(login("admin", "admin123"));
+        String member = token(login("20260001", "20260001"));
+        long categoryId = createCategory(admin, "LOAN", "借用测试");
+        long assetId = ((Number) data(post("/api/assets", admin, "asset-loan-1",
+                assetBody(categoryId, "SN-LOAN-001", 100.00))).get("id")).longValue();
+
+        Map<String, Object> create = loanBody(assetId);
+        Map<String, Object> created = data(post("/api/asset-loans", member, "loan-create-1", create));
+        assertEquals("REQUESTED", created.get("status"));
+        long loanId = ((Number) created.get("id")).longValue();
+        assertTrue(created.get("loanNo").toString().matches("LOAN-\\d{8}-\\d{6}"));
+
+        Map<String, Object> replay = data(post("/api/asset-loans", member, "loan-create-1", create));
+        assertEquals(loanId, ((Number) replay.get("id")).longValue());
+        assertEquals(Boolean.TRUE, replay.get("idempotentReplay"));
+        assertEquals("IN_STOCK", data(get("/api/assets/" + assetId, member)).get("status"));
+
+        Map<String, Object> handover = Map.of("loanVersion", 1, "assetVersion", 1,
+                "condition", "外观完好");
+        Map<String, Object> handed = data(post("/api/asset-loans/" + loanId + "/confirm-handover",
+                admin, "loan-handover-1", handover));
+        assertEquals("BORROWED", handed.get("loanStatus"));
+        assertEquals("BORROWED", handed.get("assetStatus"));
+
+        Map<String, Object> returnRequest = Map.of("loanVersion", 2, "condition", "NORMAL");
+        Map<String, Object> requested = data(post("/api/asset-loans/" + loanId + "/request-return",
+                member, "loan-return-req-1", returnRequest));
+        assertEquals("RETURN_REQUESTED", requested.get("status"));
+
+        Map<String, Object> confirm = Map.of("loanVersion", 3, "assetVersion", 2,
+                "acceptedCondition", "NORMAL");
+        Map<String, Object> returned = data(post("/api/asset-loans/" + loanId + "/confirm-return",
+                admin, "loan-confirm-1", confirm));
+        assertEquals("RETURNED", returned.get("loanStatus"));
+        assertEquals("IN_STOCK", returned.get("assetStatus"));
+        assertEquals("IN_STOCK", data(get("/api/assets/" + assetId, member)).get("status"));
+
+        Map<String, Object> detail = data(get("/api/asset-loans/" + loanId, member));
+        assertEquals("RETURNED", detail.get("status"));
+        assertEquals(Boolean.FALSE, detail.get("overdue"));
+    }
+
+    @Test
+    void cancelByBorrowerReleasesAssetAndBlocksNonBorrower() {
+        String admin = token(login("admin", "admin123"));
+        String member = token(login("20260001", "20260001"));
+        String teacher = token(login("teacher001", "admin123"));
+        long categoryId = createCategory(admin, "LOANC", "借用取消");
+        long assetId = ((Number) data(post("/api/assets", admin, "asset-loan-c-1",
+                assetBody(categoryId, "SN-LOANC-001", 50.00))).get("id")).longValue();
+
+        Map<String, Object> created = data(post("/api/asset-loans", member,
+                "loan-cancel-1", loanBody(assetId)));
+        long loanId = ((Number) created.get("id")).longValue();
+
+        assertReason(post("/api/asset-loans/" + loanId + "/cancel", teacher, "loan-cancel-2",
+                        Map.of("loanVersion", 1, "reason", "无关成员取消")),
+                HttpStatus.FORBIDDEN, "ASSET_OPERATION_DENIED");
+
+        Map<String, Object> canceled = data(post("/api/asset-loans/" + loanId + "/cancel",
+                member, "loan-cancel-3", Map.of("loanVersion", 1, "reason", "计划取消")));
+        assertEquals("CANCELED", canceled.get("status"));
+        assertEquals("IN_STOCK", data(get("/api/assets/" + assetId, member)).get("status"));
+
+        data(post("/api/asset-loans", member, "loan-cancel-4", loanBody(assetId)));
+    }
+
+    @Test
+    void duplicateActiveLoanReturnsConflict() {
+        String admin = token(login("admin", "admin123"));
+        String member = token(login("20260001", "20260001"));
+        long categoryId = createCategory(admin, "LOAND", "借用重复");
+        long assetId = ((Number) data(post("/api/assets", admin, "asset-loan-d-1",
+                assetBody(categoryId, "SN-LOAND-001", 50.00))).get("id")).longValue();
+
+        data(post("/api/asset-loans", member, "loan-dup-1", loanBody(assetId)));
+        assertReason(post("/api/asset-loans", member, "loan-dup-2", loanBody(assetId)),
+                HttpStatus.CONFLICT, "ASSET_LOAN_ACTIVE_EXISTS");
+    }
+
+    @Test
+    void memberCannotHandoverAndStaleVersionReturnsBothVersions() {
+        String admin = token(login("admin", "admin123"));
+        String member = token(login("20260001", "20260001"));
+        long categoryId = createCategory(admin, "LOANH", "借用交接");
+        long assetId = ((Number) data(post("/api/assets", admin, "asset-loan-h-1",
+                assetBody(categoryId, "SN-LOANH-001", 50.00))).get("id")).longValue();
+        long loanId = ((Number) data(post("/api/asset-loans", member,
+                "loan-h-1", loanBody(assetId))).get("id")).longValue();
+
+        assertReason(post("/api/asset-loans/" + loanId + "/confirm-handover", member,
+                        "loan-h-2", Map.of("loanVersion", 1, "assetVersion", 1,
+                                "condition", "外观完好")),
+                HttpStatus.FORBIDDEN, "ASSET_OPERATION_DENIED");
+
+        ResponseEntity<Map> conflict = post("/api/asset-loans/" + loanId + "/confirm-handover",
+                admin, "loan-h-3", Map.of("loanVersion", 1, "assetVersion", 9,
+                        "condition", "外观完好"));
+        assertReason(conflict, HttpStatus.CONFLICT, "VERSION_CONFLICT");
+        Map<String, Object> conflictData = (Map<String, Object>) conflict.getBody().get("data");
+        assertEquals(1, ((Number) conflictData.get("loanVersion")).intValue());
+        assertEquals(1, ((Number) conflictData.get("assetVersion")).intValue());
+    }
+
+    @Test
+    void damagedReturnCreatesMaintenanceAndMovesAssetToMaintenance() {
+        String admin = token(login("admin", "admin123"));
+        String member = token(login("20260001", "20260001"));
+        long categoryId = createCategory(admin, "LOANM", "借用损坏");
+        long assetId = ((Number) data(post("/api/assets", admin, "asset-loan-m-1",
+                assetBody(categoryId, "SN-LOANM-001", 50.00))).get("id")).longValue();
+        long loanId = ((Number) data(post("/api/asset-loans", member,
+                "loan-m-1", loanBody(assetId))).get("id")).longValue();
+
+        data(post("/api/asset-loans/" + loanId + "/confirm-handover", admin, "loan-m-2",
+                Map.of("loanVersion", 1, "assetVersion", 1, "condition", "外观完好")));
+        data(post("/api/asset-loans/" + loanId + "/request-return", member, "loan-m-3",
+                Map.of("loanVersion", 2, "condition", "DAMAGED", "note", "屏幕碎裂")));
+
+        Map<String, Object> returned = data(post("/api/asset-loans/" + loanId + "/confirm-return",
+                admin, "loan-m-4", Map.of("loanVersion", 3, "assetVersion", 2,
+                        "acceptedCondition", "DAMAGED", "acceptedNote", "确认屏幕碎裂")));
+        assertEquals("RETURNED", returned.get("loanStatus"));
+        assertEquals("MAINTENANCE", returned.get("assetStatus"));
+        assertNotNull(returned.get("maintenanceId"));
+        assertEquals("MAINTENANCE", data(get("/api/assets/" + assetId, member)).get("status"));
+
+        Long maintenanceId = jdbc.queryForObject(
+                "SELECT id FROM lab_asset_maintenance WHERE source_loan_id=?",
+                Long.class, loanId);
+        assertNotNull(maintenanceId);
+        assertEquals("REPAIR", jdbc.queryForObject(
+                "SELECT type FROM lab_asset_maintenance WHERE id=?",
+                String.class, maintenanceId));
+    }
+
     private long createCategory(String admin, String code, String name) {
         return ((Number) data(post("/api/asset-categories", admin, "cat-" + code,
                 Map.of("code", code, "name", name, "sortOrder", 10))).get("id")).longValue();
@@ -245,6 +384,14 @@ class AssetApiIntegrationTest {
         body.put("purchaseSource", "PURCHASE");
         body.put("purchaseDate", "2026-09-10");
         body.put("purchasePrice", price);
+        return body;
+    }
+
+    private Map<String, Object> loanBody(long assetId) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("assetId", assetId);
+        body.put("purpose", "课程实验借用");
+        body.put("dueAt", LocalDateTime.now().plusDays(30).toString());
         return body;
     }
 

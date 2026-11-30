@@ -156,8 +156,9 @@ CREATE TABLE `lab_asset_loan` (
         `status` IN ('REQUESTED', 'BORROWED', 'RETURN_REQUESTED', 'RETURNED', 'CANCELED', 'LOST')
     ),
     CONSTRAINT `ck_asset_loan_handover` CHECK (
-        (`status` IN ('REQUESTED') AND `handed_over_by` IS NULL AND `handed_over_at` IS NULL)
-        OR (`status` <> 'REQUESTED' AND `handed_over_by` IS NOT NULL AND `handed_over_at` IS NOT NULL
+        (`status` IN ('REQUESTED', 'CANCELED') AND `handed_over_by` IS NULL AND `handed_over_at` IS NULL)
+        OR (`status` IN ('BORROWED', 'RETURN_REQUESTED', 'RETURNED', 'LOST')
+            AND `handed_over_by` IS NOT NULL AND `handed_over_at` IS NOT NULL
             AND `handover_condition` IS NOT NULL AND CHAR_LENGTH(`handover_condition`) BETWEEN 1 AND 1000)
     ),
     CONSTRAINT `ck_asset_loan_return_report` CHECK (

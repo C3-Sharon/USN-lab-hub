@@ -245,4 +245,186 @@
         )
     </insert>
 
+    <sql id="loanColumns">
+        id, loan_no AS loanNo, asset_id AS assetId, asset_no AS assetNo, asset_name AS assetName,
+        borrower_user_id AS borrowerUserId, borrower_name AS borrowerName,
+        project_id AS projectId, project_name AS projectName, purpose, due_at AS dueAt,
+        status, handover_condition AS handoverCondition, handed_over_by AS handedOverBy,
+        handed_over_at AS handedOverAt, return_report_condition AS returnReportCondition,
+        return_note AS returnNote, return_requested_at AS returnRequestedAt,
+        accepted_condition AS acceptedCondition, accepted_note AS acceptedNote,
+        accepted_by AS acceptedBy, accepted_at AS acceptedAt,
+        cancel_reason AS cancelReason, canceled_by AS canceledBy, canceled_at AS canceledAt,
+        version, created_by AS createdBy, create_time AS createTime,
+        updated_by AS updatedBy, update_time AS updateTime
+    </sql>
+
+    <insert id="insertAssetLoan" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO lab_asset_loan(
+            loan_no, asset_id, asset_no, asset_name, borrower_user_id, borrower_name,
+            project_id, project_name, purpose, due_at, status, version,
+            created_by, create_time, updated_by, update_time
+        ) VALUES(
+            #{loanNo}, #{assetId}, #{assetNo}, #{assetName}, #{borrowerUserId}, #{borrowerName},
+            #{projectId}, #{projectName}, #{purpose}, #{dueAt}, #{status}, #{version},
+            #{createdBy}, #{createTime}, #{updatedBy}, #{updateTime}
+        )
+    </insert>
+
+    <select id="selectAssetLoanById"
+            resultType="com.usn.labhub.user.domain.entity.asset.AssetLoanRecord">
+        SELECT <include refid="loanColumns"/>
+        FROM lab_asset_loan WHERE id=#{id}
+    </select>
+
+    <select id="selectAssetLoanForUpdate"
+            resultType="com.usn.labhub.user.domain.entity.asset.AssetLoanRecord">
+        SELECT <include refid="loanColumns"/>
+        FROM lab_asset_loan WHERE id=#{id} FOR UPDATE
+    </select>
+
+    <select id="selectUsernameById" resultType="string">
+        SELECT username FROM sys_user WHERE id=#{id}
+    </select>
+
+    <select id="selectProjectNameById" resultType="string">
+        SELECT project_name FROM lab_project WHERE id=#{id}
+    </select>
+
+    <select id="selectCurrentTimestamp" resultType="java.time.LocalDateTime">
+        SELECT CURRENT_TIMESTAMP
+    </select>
+
+    <select id="countProjectMember" resultType="int">
+        SELECT COUNT(*) FROM lab_project_member
+        WHERE project_id=#{projectId} AND user_id=#{userId}
+    </select>
+
+    <update id="cancelAssetLoan">
+        UPDATE lab_asset_loan
+        SET status='CANCELED', cancel_reason=#{cancelReason}, canceled_by=#{canceledBy},
+            canceled_at=#{canceledAt}, version=version+1, updated_by=#{actorId}, update_time=#{now}
+        WHERE id=#{id} AND version=#{version} AND status='REQUESTED'
+    </update>
+
+    <update id="handoverAssetLoan">
+        UPDATE lab_asset_loan
+        SET status='BORROWED', handover_condition=#{condition}, handed_over_by=#{handedOverBy},
+            handed_over_at=#{handedOverAt}, version=version+1, updated_by=#{actorId}, update_time=#{now}
+        WHERE id=#{id} AND version=#{version} AND status='REQUESTED'
+    </update>
+
+    <update id="requestReturnAssetLoan">
+        UPDATE lab_asset_loan
+        SET status='RETURN_REQUESTED', return_report_condition=#{condition}, return_note=#{note},
+            return_requested_at=#{requestedAt}, version=version+1,
+            updated_by=#{actorId}, update_time=#{now}
+        WHERE id=#{id} AND version=#{version} AND status='BORROWED'
+    </update>
+
+    <update id="confirmReturnAssetLoan">
+        UPDATE lab_asset_loan
+        SET status='RETURNED', accepted_condition=#{acceptedCondition}, accepted_note=#{acceptedNote},
+            accepted_by=#{acceptedBy}, accepted_at=#{acceptedAt}, version=version+1,
+            updated_by=#{actorId}, update_time=#{now}
+        WHERE id=#{id} AND version=#{version} AND status='RETURN_REQUESTED'
+    </update>
+
+    <update id="updateAssetStatus">
+        UPDATE lab_asset
+        SET status=#{toStatus}, version=version+1, updated_by=#{actorId}, update_time=#{now}
+        WHERE id=#{id} AND version=#{version} AND status=#{fromStatus}
+    </update>
+
+    <insert id="insertAssetMaintenance" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO lab_asset_maintenance(
+            maintenance_no, asset_id, asset_no, asset_name, type, status,
+            reported_by, reported_at, assigned_to_user_id, assigned_to_name, problem_description,
+            started_by, started_at, completed_by, completed_at, cost, result, completion_disposition,
+            result_note, cancel_reason, source_loan_id, version,
+            created_by, create_time, updated_by, update_time
+        ) VALUES(
+            #{maintenanceNo}, #{assetId}, #{assetNo}, #{assetName}, #{type}, #{status},
+            #{reportedBy}, #{reportedAt}, #{assignedToUserId}, #{assignedToName}, #{problemDescription},
+            #{startedBy}, #{startedAt}, #{completedBy}, #{completedAt}, #{cost}, #{result},
+            #{completionDisposition}, #{resultNote}, #{cancelReason}, #{sourceLoanId}, #{version},
+            #{createdBy}, #{createTime}, #{updatedBy}, #{updateTime}
+        )
+    </insert>
+
+    <select id="countReadyAssetMedia" resultType="long">
+        SELECT COUNT(*) FROM lab_media_object
+        WHERE owner_type='ASSET' AND owner_id=#{assetId} AND status='READY'
+        <if test="mediaIds != null and mediaIds.size() > 0">
+            AND id IN
+            <foreach collection="mediaIds" item="mid" open="(" separator="," close=")">
+                #{mid}
+            </foreach>
+        </if>
+    </select>
+
+    <insert id="insertAssetLoanMedia">
+        INSERT INTO lab_asset_loan_media(loan_id, media_id, media_role)
+        VALUES(#{loanId}, #{mediaId}, #{role})
+    </insert>
+
+    <select id="selectLoanMediaIds" resultType="long">
+        SELECT media_id FROM lab_asset_loan_media
+        WHERE loan_id=#{loanId} AND media_role=#{role}
+        ORDER BY id ASC
+    </select>
+
+    <sql id="loanVisibility">
+        <if test="!viewAll">
+            AND (
+                l.borrower_user_id=#{userId}
+                OR l.project_id IS NULL
+                OR l.project_id IN (
+                    SELECT project_id FROM lab_project_member WHERE user_id=#{userId}
+                )
+            )
+        </if>
+    </sql>
+
+    <sql id="loanFilters">
+        <include refid="loanVisibility"/>
+        <if test="status != null">AND l.status=#{status}</if>
+        <if test="assetId != null">AND l.asset_id=#{assetId}</if>
+        <if test="borrowerUserId != null">AND l.borrower_user_id=#{borrowerUserId}</if>
+        <if test="projectId != null">AND l.project_id=#{projectId}</if>
+        <if test="overdue != null">
+            <choose>
+                <when test="overdue">
+                    AND l.status IN ('BORROWED','RETURN_REQUESTED') AND l.due_at &lt; #{now}
+                </when>
+                <otherwise>
+                    AND (l.status NOT IN ('BORROWED','RETURN_REQUESTED') OR l.due_at &gt;= #{now})
+                </otherwise>
+            </choose>
+        </if>
+        <if test="dueAtFrom != null">AND l.due_at &gt;= #{dueAtFrom}</if>
+        <if test="dueAtTo != null">AND l.due_at &lt;= #{dueAtTo}</if>
+        <if test="keyword != null">
+            AND (l.loan_no LIKE CONCAT('%', #{keyword}, '%')
+                 OR l.asset_no LIKE CONCAT('%', #{keyword}, '%')
+                 OR l.asset_name LIKE CONCAT('%', #{keyword}, '%')
+                 OR l.borrower_name LIKE CONCAT('%', #{keyword}, '%')
+                 OR l.purpose LIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+    </sql>
+
+    <select id="countAssetLoans" resultType="long">
+        SELECT COUNT(*) FROM lab_asset_loan l
+        WHERE 1=1 <include refid="loanFilters"/>
+    </select>
+
+    <select id="selectAssetLoans"
+            resultType="com.usn.labhub.user.domain.entity.asset.AssetLoanRecord">
+        SELECT <include refid="loanColumns"/>
+        FROM lab_asset_loan l
+        WHERE 1=1 <include refid="loanFilters"/>
+        ORDER BY ${sortColumn} ${sortOrder}, l.id DESC
+        LIMIT #{pageSize} OFFSET #{offset}
+    </select>
+
 </mapper>

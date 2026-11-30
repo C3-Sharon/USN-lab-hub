@@ -27,6 +27,10 @@ public class AssetAccessPolicy {
         return roles.contains("SYSTEM_ADMIN") || roles.contains("STOCK_KEEPER");
     }
 
+    public boolean isAdmin() {
+        return UserContext.getRoles().contains("SYSTEM_ADMIN");
+    }
+
     public boolean canViewAll() {
         Set<String> roles = UserContext.getRoles();
         return roles.contains("SYSTEM_ADMIN") || roles.contains("STOCK_KEEPER")
