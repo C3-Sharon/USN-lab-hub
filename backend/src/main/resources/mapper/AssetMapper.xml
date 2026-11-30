@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.usn.labhub.user.mapper.AssetMapper">
+
+    <sql id="assetColumns">
+        id, asset_no AS assetNo, name, category_id AS categoryId, model,
+        serial_no AS serialNo, normalized_serial_no AS normalizedSerialNo,
+        location, status, responsible_user_id AS responsibleUserId,
+        purchase_source AS purchaseSource, purchase_source_note AS purchaseSourceNote,
+        purchase_request_id AS purchaseRequestId, purchase_date AS purchaseDate,
+        purchase_price AS purchasePrice, project_id AS projectId,
+        source_inventory_batch_id AS sourceInventoryBatchId,
+        source_movement_id AS sourceMovementId, primary_media_id AS primaryMediaId,
+        notes, version, created_by AS createdBy, create_time AS createTime,
+        updated_by AS updatedBy, update_time AS updateTime
+    </sql>
+
+    <sql id="categoryColumns">
+        id, code, name, parent_id AS parentId, status, sort_order AS sortOrder,
+        version, created_by AS createdBy, create_time AS createTime,
+        updated_by AS updatedBy, update_time AS updateTime
+    </sql>
+
+    <select id="selectAssetById"
+            resultType="com.usn.labhub.user.domain.entity.asset.AssetRecord">
+        SELECT <include refid="assetColumns"/>
+        FROM lab_asset WHERE id=#{id}
+    </select>
+
+    <select id="selectAssetForUpdate"
+            resultType="com.usn.labhub.user.domain.entity.asset.AssetRecord">
+        SELECT <include refid="assetColumns"/>
+        FROM lab_asset WHERE id=#{id} FOR UPDATE
+    </select>
+
+    <insert id="insertAsset" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO lab_asset(
+            asset_no, name, category_id, model, serial_no, normalized_serial_no,
+            location, status, responsible_user_id, purchase_source, purchase_source_note,
+            purchase_request_id, purchase_date, purchase_price, project_id,
+            source_inventory_batch_id, source_movement_id, primary_media_id, notes,
+            version, created_by, create_time, updated_by, update_time
+        ) VALUES(
+            #{assetNo}, #{name}, #{categoryId}, #{model}, #{serialNo}, #{normalizedSerialNo},
+            #{location}, #{status}, #{responsibleUserId}, #{purchaseSource}, #{purchaseSourceNote},
+            #{purchaseRequestId}, #{purchaseDate}, #{purchasePrice}, #{projectId},
+            #{sourceInventoryBatchId}, #{sourceMovementId}, #{primaryMediaId}, #{notes},
+            #{version}, #{createdBy}, #{createTime}, #{updatedBy}, #{updateTime}
+        )
+    </insert>
+
+    <select id="selectCategoryById"
+            resultType="com.usn.labhub.user.domain.entity.asset.AssetCategoryRecord">
+        SELECT <include refid="categoryColumns"/>
+        FROM lab_asset_category WHERE id=#{id}
+    </select>
+
+    <select id="selectCategoryForUpdate"
+            resultType="com.usn.labhub.user.domain.entity.asset.AssetCategoryRecord">
+        SELECT <include refid="categoryColumns"/>
+        FROM lab_asset_category WHERE id=#{id} FOR UPDATE
+    </select>
+
+    <insert id="insertCategory" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO lab_asset_category(
+            code, name, parent_id, status, sort_order, version,
+            created_by, create_time, updated_by, update_time
+        ) VALUES(
+            #{code}, #{name}, #{parentId}, #{status}, #{sortOrder}, #{version},
+            #{createdBy}, #{createTime}, #{updatedBy}, #{updateTime}
+        )
+    </insert>
+
+</mapper>
