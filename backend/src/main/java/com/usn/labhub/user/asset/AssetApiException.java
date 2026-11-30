@@ -164,4 +164,49 @@ public class AssetApiException extends RuntimeException {
         return new AssetApiException(HttpStatus.BAD_REQUEST, "ASSET_MAINTENANCE_DISPOSITION_INVALID",
                 "维护完成去向非法");
     }
+
+    public static AssetApiException mediaNotFound() {
+        return new AssetApiException(HttpStatus.NOT_FOUND, "ASSET_MEDIA_NOT_FOUND",
+                "资产图片不存在或不可见");
+    }
+
+    public static AssetApiException mediaLimitExceeded() {
+        return new AssetApiException(HttpStatus.CONFLICT, "ASSET_MEDIA_LIMIT_EXCEEDED",
+                "资产图库最多 5 张图片");
+    }
+
+    public static AssetApiException mediaDuplicateReady() {
+        return new AssetApiException(HttpStatus.CONFLICT, "ASSET_MEDIA_DUPLICATE",
+                "相同内容图片已存在");
+    }
+
+    public static AssetApiException mediaEvidenceProtected() {
+        return new AssetApiException(HttpStatus.CONFLICT, "ASSET_MEDIA_EVIDENCE_PROTECTED",
+                "该图片已被借还或维护证据引用，不可删除或替换");
+    }
+
+    public static AssetApiException mediaTooLarge() {
+        return new AssetApiException(HttpStatus.BAD_REQUEST, "ASSET_MEDIA_TOO_LARGE",
+                "图片超出大小限制");
+    }
+
+    public static AssetApiException mediaTypeUnsupported() {
+        return new AssetApiException(HttpStatus.BAD_REQUEST, "ASSET_MEDIA_TYPE_UNSUPPORTED",
+                "图片格式不支持");
+    }
+
+    public static AssetApiException mediaDecodeFailed() {
+        return new AssetApiException(HttpStatus.BAD_REQUEST, "ASSET_MEDIA_DECODE_FAILED",
+                "图片解析失败");
+    }
+
+    public static AssetApiException mediaProcessingFailed() {
+        return new AssetApiException(HttpStatus.INTERNAL_SERVER_ERROR, "ASSET_MEDIA_PROCESSING_FAILED",
+                "图片处理失败");
+    }
+
+    public static AssetApiException mediaStorageFailed() {
+        return new AssetApiException(HttpStatus.INTERNAL_SERVER_ERROR, "ASSET_MEDIA_STORAGE_FAILED",
+                "图片存储失败");
+    }
 }

@@ -4,6 +4,7 @@ import com.usn.labhub.user.common.result.Result;
 import com.usn.labhub.user.controller.AssetController;
 import com.usn.labhub.user.controller.AssetLoanController;
 import com.usn.labhub.user.controller.AssetMaintenanceController;
+import com.usn.labhub.user.controller.AssetMediaController;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
@@ -22,7 +23,8 @@ import java.util.UUID;
 
 @Order(Ordered.HIGHEST_PRECEDENCE)
 @RestControllerAdvice(assignableTypes = {
-        AssetController.class, AssetLoanController.class, AssetMaintenanceController.class})
+        AssetController.class, AssetLoanController.class, AssetMaintenanceController.class,
+        AssetMediaController.class})
 public class AssetExceptionHandler {
     @ExceptionHandler(AssetApiException.class)
     public ResponseEntity<Result<Object>> handle(AssetApiException exception) {
