@@ -387,6 +387,8 @@ function handleLogout() {
   font-weight: 700;
   color: var(--usn-ink-900);
   line-height: 1.2;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .user-actions {
