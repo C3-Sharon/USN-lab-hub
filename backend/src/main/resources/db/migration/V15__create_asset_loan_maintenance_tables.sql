@@ -92,9 +92,6 @@ CREATE TABLE `lab_asset` (
     CONSTRAINT `ck_asset_purchase_request` CHECK (
         `purchase_request_id` IS NULL OR `purchase_source` = 'PURCHASE'
     ),
-    CONSTRAINT `ck_asset_purchase_date` CHECK (
-        `purchase_date` IS NULL OR `purchase_date` <= CURRENT_DATE
-    ),
     CONSTRAINT `ck_asset_purchase_price` CHECK (
         `purchase_price` IS NULL OR `purchase_price` >= 0
     ),

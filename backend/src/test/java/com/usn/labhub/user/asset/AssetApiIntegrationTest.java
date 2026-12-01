@@ -5,6 +5,7 @@ import com.usn.labhub.user.domain.vo.LoginVO;
 import com.usn.labhub.user.service.IAttendanceService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
@@ -22,6 +23,10 @@ import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -34,9 +39,9 @@ import static org.mockito.Mockito.when;
         classes = UsnHubApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
-                "spring.datasource.url=jdbc:h2:mem:w47-asset;MODE=MySQL;DB_CLOSE_DELAY=-1",
-                "spring.datasource.username=sa",
-                "spring.datasource.password=",
+                "spring.datasource.url=${USNHUB_TEST_MYSQL_URL:jdbc:h2:mem:w47-asset;MODE=MySQL;DB_CLOSE_DELAY=-1}",
+                "spring.datasource.username=${USNHUB_TEST_MYSQL_USERNAME:sa}",
+                "spring.datasource.password=${USNHUB_TEST_MYSQL_PASSWORD:}",
                 "spring.flyway.enabled=true",
                 "usnhub.iot.mqtt.enabled=false",
                 "usnhub.iot.operations.timeout-enabled=false",
@@ -483,6 +488,117 @@ class AssetApiIntegrationTest {
                 "loanVersion", 2)));
         assertEquals("LOST", data(get("/api/assets/" + assetId, admin)).get("status"));
         assertEquals("LOST", data(get("/api/asset-loans/" + loanId, admin)).get("status"));
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "USNHUB_TEST_MYSQL_URL", matches = "jdbc:mysql:.*")
+    void serializesConcurrentLoanRequestsForSameAssetOnMySql() throws Exception {
+        String admin = token(login("admin", "admin123"));
+        String member = token(login("20260001", "20260001"));
+        long categoryId = createCategory(admin, "LOANCONC", "并发借用");
+        long assetId = ((Number) data(post("/api/assets", admin, "loan-conc-1",
+                assetBody(categoryId, "SN-LOANCONC-001", 50.00))).get("id")).longValue();
+
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<ResponseEntity<Map>> first = executor.submit(() ->
+                    concurrentLoan(member, assetId, "loan-conc-a", ready, start));
+            Future<ResponseEntity<Map>> second = executor.submit(() ->
+                    concurrentLoan(member, assetId, "loan-conc-b", ready, start));
+            ready.await();
+            start.countDown();
+
+            long ok = 0;
+            long conflict = 0;
+            for (ResponseEntity<Map> response : List.of(first.get(), second.get())) {
+                if (HttpStatus.OK.equals(response.getStatusCode())) {
+                    ok++;
+                } else {
+                    assertEquals(HttpStatus.CONFLICT, response.getStatusCode(),
+                            String.valueOf(response.getBody()));
+                    assertEquals("ASSET_LOAN_ACTIVE_EXISTS", response.getBody().get("reason"));
+                    conflict++;
+                }
+            }
+            assertEquals(1, ok);
+            assertEquals(1, conflict);
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM lab_asset_loan "
+                        + "WHERE status IN ('REQUESTED','BORROWED','RETURN_REQUESTED')",
+                Integer.class));
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "USNHUB_TEST_MYSQL_URL", matches = "jdbc:mysql:.*")
+    void verifiesFiveRolePermissionMatrixOnMySql() {
+        String admin = token(login("admin", "admin123"));
+        String teacher = token(login("teacher001", "admin123"));
+        String stockkeeper = token(login("stockkeeper001", "admin123"));
+        String member = token(login("20260001", "20260001"));
+        String unrelated = seedUser(102, "unrelated001", "无关成员", 2);
+        long categoryId = createCategory(admin, "ACL", "权限矩阵");
+
+        long publicAssetId = ((Number) data(post("/api/assets", admin, "acl-public-1",
+                assetBody(categoryId, "SN-ACL-001", 999.00))).get("id")).longValue();
+        Map<String, Object> memberDetail = data(get("/api/assets/" + publicAssetId, member));
+        assertNull(memberDetail.get("purchasePrice"));
+        assertNull(memberDetail.get("purchaseSource"));
+        Map<String, Object> unrelatedDetail = data(get("/api/assets/" + publicAssetId, unrelated));
+        assertNull(unrelatedDetail.get("purchasePrice"));
+        assertNotNull(data(get("/api/assets/" + publicAssetId, stockkeeper)).get("purchasePrice"));
+
+        Map<String, Object> projectBody = assetBody(categoryId, "SN-ACL-002", 888.00);
+        projectBody.put("projectId", 1);
+        long projectAssetId = ((Number) data(post("/api/assets", admin, "acl-project-1",
+                projectBody)).get("id")).longValue();
+        assertReason(get("/api/assets/" + projectAssetId, unrelated),
+                HttpStatus.NOT_FOUND, "ASSET_NOT_FOUND");
+
+        assertReason(post("/api/asset-categories", member, "acl-cat-1",
+                        Map.of("code", "ACL2", "name", "权限二", "sortOrder", 20)),
+                HttpStatus.FORBIDDEN, "ASSET_OPERATION_DENIED");
+
+        long loanId = ((Number) data(post("/api/asset-loans", member, "acl-loan-1",
+                loanBody(publicAssetId))).get("id")).longValue();
+        Map<String, Object> handover = Map.of("loanVersion", 1, "assetVersion", 1,
+                "condition", "外观完好");
+        assertReason(post("/api/asset-loans/" + loanId + "/confirm-handover", teacher,
+                        "acl-handover-1", handover),
+                HttpStatus.FORBIDDEN, "ASSET_OPERATION_DENIED");
+        assertReason(post("/api/asset-loans/" + loanId + "/confirm-handover", member,
+                        "acl-handover-2", handover),
+                HttpStatus.FORBIDDEN, "ASSET_OPERATION_DENIED");
+        data(post("/api/asset-loans/" + loanId + "/confirm-handover", stockkeeper,
+                "acl-handover-3", handover));
+
+        assertReason(post("/api/assets/" + publicAssetId + "/retire", stockkeeper,
+                        "acl-retire-1", Map.of("assetVersion", 2, "reason", "测试退役")),
+                HttpStatus.FORBIDDEN, "ASSET_RETIRE_DENIED");
+    }
+
+    private ResponseEntity<Map> concurrentLoan(String member, long assetId, String key,
+                                               CountDownLatch ready, CountDownLatch start)
+            throws InterruptedException {
+        ready.countDown();
+        start.await();
+        return post("/api/asset-loans", member, key, loanBody(assetId));
+    }
+
+    private String seedUser(int id, String memberId, String username, int roleId) {
+        jdbc.update("""
+                INSERT INTO sys_user(
+                    id,username,member_id,password,identity_id,group_id,faculty_id,status
+                ) VALUES(?,?,?,?,1,1,1,1)
+                """, id, username, memberId,
+                "$2a$10$.D/2kDKLyVtgEABJGOO4dODj1TRUq9ZSwQ3jlAYSfbbwbR3FhLGLO");
+        jdbc.update("INSERT INTO sys_user_role(user_id,role_id) VALUES(?,?)", id, roleId);
+        return token(login(memberId, "admin123"));
     }
 
     private long createCategory(String admin, String code, String name) {
