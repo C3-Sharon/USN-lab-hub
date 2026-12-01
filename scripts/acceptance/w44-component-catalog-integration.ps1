@@ -306,17 +306,17 @@ try {
     Assert-Equal $memberView.placeholderKey $initialPlaceholderKey "placeholder remains deterministic"
 
     # 8. Upload optional media and assert that infrastructure details never leak.
-    $uploadHeaders = @{
-        Authorization = "Bearer $($admin.token)"
-        "Idempotency-Key" = New-IdempotencyKey
+    $uploadJson = & curl.exe --silent --show-error --fail-with-body `
+        --request POST "$BaseUrl/api/components/$componentId/images" `
+        --header "Authorization: Bearer $($admin.token)" `
+        --header "Idempotency-Key: $(New-IdempotencyKey)" `
+        --form "file=@$tempPng;type=image/png" `
+        --form-string "componentVersion=$componentVersion" `
+        --form-string "sortOrder=10"
+    if ($LASTEXITCODE -ne 0) {
+        throw "component image upload failed: $uploadJson"
     }
-    $upload = Invoke-RestMethod -Uri "$BaseUrl/api/components/$componentId/images" -Method POST `
-        -Headers $uploadHeaders -Form @{
-            file = Get-Item -LiteralPath $tempPng
-            componentVersion = $componentVersion
-            sortOrder = 10
-        }
-    $uploadData = Get-ApiData $upload
+    $uploadData = Get-ApiData ($uploadJson | ConvertFrom-Json)
     Assert-True ([long]$uploadData.media.mediaId -gt 0) "upload returns mediaId"
     Assert-Equal $uploadData.imageState "READY" "image upload state"
     Assert-NoInfrastructureFields $uploadData "image upload response"
@@ -339,8 +339,10 @@ try {
             reason = "W44 acceptance removes the only image"
         })
     Assert-Equal $deleted.imageState "PLACEHOLDER" "last image deletion restores placeholder"
-    Assert-Equal $deleted.placeholderKey $initialPlaceholderKey "placeholder key is stable after deletion"
     Assert-NoInfrastructureFields $deleted "image deletion response"
+    $componentAfterDelete = Get-ApiData (Invoke-JsonApi -Method GET `
+        -Path "/api/components/$componentId" -Token $admin.token)
+    Assert-Equal $componentAfterDelete.placeholderKey $initialPlaceholderKey "placeholder key is stable after deletion"
 
     Assert-ApiError -Status 404 -Reason "MEDIA_NOT_FOUND" -Label "deleted media metadata hidden" `
         -RequireTraceId -Action {

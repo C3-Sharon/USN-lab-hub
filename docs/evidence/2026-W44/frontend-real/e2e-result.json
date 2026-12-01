@@ -1,0 +1,73 @@
+{
+  "apiErrors": [],
+  "consoleErrors": [
+    "admin 1440x900 Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "shots": 24,
+  "accounts": [
+    {
+      "key": "admin",
+      "viewports": [
+        {
+          "key": "1440x900",
+          "shots": [
+            "admin/1440x900/component-list.png",
+            "admin/1440x900/component-new.png",
+            "admin/1440x900/component-detail.png",
+            "admin/1440x900/component-spec-candidates.png",
+            "admin/1440x900/component-categories.png",
+            "admin/1440x900/component-manufacturers.png"
+          ]
+        },
+        {
+          "key": "1280x800",
+          "shots": [
+            "admin/1280x800/component-list.png",
+            "admin/1280x800/component-new.png",
+            "admin/1280x800/component-detail.png",
+            "admin/1280x800/component-spec-candidates.png",
+            "admin/1280x800/component-categories.png",
+            "admin/1280x800/component-manufacturers.png"
+          ]
+        },
+        {
+          "key": "390x844",
+          "shots": [
+            "admin/390x844/component-list.png",
+            "admin/390x844/component-new.png",
+            "admin/390x844/component-detail.png",
+            "admin/390x844/component-spec-candidates.png",
+            "admin/390x844/component-categories.png",
+            "admin/390x844/component-manufacturers.png"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "member",
+      "viewports": [
+        {
+          "key": "1440x900",
+          "shots": [
+            "member/1440x900/component-list.png",
+            "member/1440x900/component-detail.png"
+          ]
+        },
+        {
+          "key": "1280x800",
+          "shots": [
+            "member/1280x800/component-list.png",
+            "member/1280x800/component-detail.png"
+          ]
+        },
+        {
+          "key": "390x844",
+          "shots": [
+            "member/390x844/component-list.png",
+            "member/390x844/component-detail.png"
+          ]
+        }
+      ]
+    }
+  ]
+}
