@@ -1,0 +1,108 @@
+{
+  "apiErrors": [],
+  "consoleErrors": [
+    "admin 1440x900 Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "shots": 39,
+  "accounts": [
+    {
+      "key": "admin",
+      "viewports": [
+        {
+          "key": "1440x900",
+          "shots": [
+            "admin/1440x900/asset-list.png",
+            "admin/1440x900/asset-detail.png",
+            "admin/1440x900/asset-loan-list.png",
+            "admin/1440x900/asset-loan-detail.png",
+            "admin/1440x900/asset-maintenance-list.png",
+            "admin/1440x900/asset-maintenance-detail.png",
+            "admin/1440x900/asset-categories.png"
+          ]
+        },
+        {
+          "key": "1280x800",
+          "shots": [
+            "admin/1280x800/asset-list.png",
+            "admin/1280x800/asset-detail.png",
+            "admin/1280x800/asset-loan-list.png",
+            "admin/1280x800/asset-loan-detail.png",
+            "admin/1280x800/asset-maintenance-list.png",
+            "admin/1280x800/asset-maintenance-detail.png",
+            "admin/1280x800/asset-categories.png"
+          ]
+        },
+        {
+          "key": "390x844",
+          "shots": [
+            "admin/390x844/asset-list.png",
+            "admin/390x844/asset-detail.png",
+            "admin/390x844/asset-loan-list.png",
+            "admin/390x844/asset-loan-detail.png",
+            "admin/390x844/asset-maintenance-list.png",
+            "admin/390x844/asset-maintenance-detail.png",
+            "admin/390x844/asset-categories.png"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "stockkeeper",
+      "viewports": [
+        {
+          "key": "1440x900",
+          "shots": [
+            "stockkeeper/1440x900/asset-list.png",
+            "stockkeeper/1440x900/asset-detail.png",
+            "stockkeeper/1440x900/asset-loan-detail.png",
+            "stockkeeper/1440x900/asset-maintenance-detail.png"
+          ]
+        },
+        {
+          "key": "1280x800",
+          "shots": [
+            "stockkeeper/1280x800/asset-list.png",
+            "stockkeeper/1280x800/asset-detail.png",
+            "stockkeeper/1280x800/asset-loan-detail.png",
+            "stockkeeper/1280x800/asset-maintenance-detail.png"
+          ]
+        },
+        {
+          "key": "390x844",
+          "shots": [
+            "stockkeeper/390x844/asset-list.png",
+            "stockkeeper/390x844/asset-detail.png",
+            "stockkeeper/390x844/asset-loan-detail.png",
+            "stockkeeper/390x844/asset-maintenance-detail.png"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "member",
+      "viewports": [
+        {
+          "key": "1440x900",
+          "shots": [
+            "member/1440x900/asset-list.png",
+            "member/1440x900/asset-detail.png"
+          ]
+        },
+        {
+          "key": "1280x800",
+          "shots": [
+            "member/1280x800/asset-list.png",
+            "member/1280x800/asset-detail.png"
+          ]
+        },
+        {
+          "key": "390x844",
+          "shots": [
+            "member/390x844/asset-list.png",
+            "member/390x844/asset-detail.png"
+          ]
+        }
+      ]
+    }
+  ]
+}
