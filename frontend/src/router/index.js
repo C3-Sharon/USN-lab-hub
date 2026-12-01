@@ -45,6 +45,15 @@ import InventoryIssueApprovals from '@/views/inventory/InventoryIssueApprovals.v
 import InventoryFulfillments from '@/views/inventory/InventoryFulfillments.vue'
 import InventoryMovements from '@/views/inventory/InventoryMovements.vue'
 import InventoryIssueSettings from '@/views/inventory/InventoryIssueSettings.vue'
+import AssetList from '@/views/assets/AssetList.vue'
+import AssetDetail from '@/views/assets/AssetDetail.vue'
+import AssetEditor from '@/views/assets/AssetEditor.vue'
+import AssetLoanList from '@/views/assets/AssetLoanList.vue'
+import AssetLoanDetail from '@/views/assets/AssetLoanDetail.vue'
+import AssetLoanReturn from '@/views/assets/AssetLoanReturn.vue'
+import AssetMaintenanceList from '@/views/assets/AssetMaintenanceList.vue'
+import AssetMaintenanceDetail from '@/views/assets/AssetMaintenanceDetail.vue'
+import AssetCategoryManage from '@/views/assets/AssetCategoryManage.vue'
 import IotOperationLogs from '@/views/iot/OperationLogs.vue'
 import IotPublic from '@/views/iot/PublicDisplay.vue'
 import Pm001Live from '@/views/iot/Pm001Live.vue'
@@ -370,6 +379,66 @@ const routes = [
         name: 'InventoryIssueSettings',
         component: InventoryIssueSettings,
         meta: { title: '领用审批策略', roles: [ROLE.SYSTEM_ADMIN] }
+      },
+      {
+        path: 'assets',
+        name: 'AssetList',
+        component: AssetList,
+        meta: { title: '实验室资产', roles: [ROLE.SYSTEM_ADMIN, ROLE.TEACHER, ROLE.STOCK_KEEPER, ROLE.MEMBER] }
+      },
+      {
+        path: 'assets/new',
+        name: 'AssetCreate',
+        component: AssetEditor,
+        meta: { title: '新建资产', roles: [ROLE.SYSTEM_ADMIN, ROLE.STOCK_KEEPER] }
+      },
+      {
+        path: 'assets/:id/edit',
+        name: 'AssetEdit',
+        component: AssetEditor,
+        meta: { title: '编辑资产', roles: [ROLE.SYSTEM_ADMIN, ROLE.STOCK_KEEPER] }
+      },
+      {
+        path: 'assets/:id',
+        name: 'AssetDetail',
+        component: AssetDetail,
+        meta: { title: '资产详情', roles: [ROLE.SYSTEM_ADMIN, ROLE.TEACHER, ROLE.STOCK_KEEPER, ROLE.MEMBER] }
+      },
+      {
+        path: 'asset-loans',
+        name: 'AssetLoanList',
+        component: AssetLoanList,
+        meta: { title: '借用队列', roles: [ROLE.SYSTEM_ADMIN, ROLE.TEACHER, ROLE.STOCK_KEEPER, ROLE.MEMBER] }
+      },
+      {
+        path: 'asset-loans/:id/return',
+        name: 'AssetLoanReturn',
+        component: AssetLoanReturn,
+        meta: { title: '归还验收', roles: [ROLE.SYSTEM_ADMIN, ROLE.STOCK_KEEPER] }
+      },
+      {
+        path: 'asset-loans/:id',
+        name: 'AssetLoanDetail',
+        component: AssetLoanDetail,
+        meta: { title: '借用详情', roles: [ROLE.SYSTEM_ADMIN, ROLE.TEACHER, ROLE.STOCK_KEEPER, ROLE.MEMBER] }
+      },
+      {
+        path: 'asset-maintenances',
+        name: 'AssetMaintenanceList',
+        component: AssetMaintenanceList,
+        meta: { title: '维护记录', roles: [ROLE.SYSTEM_ADMIN, ROLE.TEACHER, ROLE.STOCK_KEEPER, ROLE.MEMBER] }
+      },
+      {
+        path: 'asset-maintenances/:id',
+        name: 'AssetMaintenanceDetail',
+        component: AssetMaintenanceDetail,
+        meta: { title: '维护详情', roles: [ROLE.SYSTEM_ADMIN, ROLE.TEACHER, ROLE.STOCK_KEEPER, ROLE.MEMBER] }
+      },
+      {
+        path: 'asset-categories',
+        name: 'AssetCategoryManage',
+        component: AssetCategoryManage,
+        meta: { title: '资产分类', roles: [ROLE.SYSTEM_ADMIN, ROLE.STOCK_KEEPER] }
       }
     ]
   },
