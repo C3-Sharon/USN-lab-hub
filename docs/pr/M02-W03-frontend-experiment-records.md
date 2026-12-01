@@ -78,8 +78,8 @@ node .w43-e2e.mjs
 
 ## 已知风险
 
-- 后端 PR 尚未合入 `dev`，本 PR 当前基于 mock 契约同形数据；真实接口字段差异需在后端合入后同步 `dev` 并联调修正。
+- 后端 PR 已合入 `dev`，真实前后端联调已通过；见 `docs/evidence/2026-W43/integration-real-api.md` 与 `docs/evidence/2026-W43/frontend-real/README.md`。
 - 构建产物主 JS 约 2.88 MB，Vite 有 chunk size 警告；不阻塞本周契约联调，后续按页面拆分异步路由。
-- 截图使用 mock 构建（`VITE_USE_MOCK=true`）与契约同形的注入登录态（TEACHER），只证明布局、权限与交互可见性；真实后端联调需按周文档 §10 脚本执行。
+- `docs/evidence/2026-W43/frontend/` 的截图使用 mock 构建，只证明布局、权限与交互可见性；真实 API 模式证据在 `docs/evidence/2026-W43/frontend-real/`。
 - 前端只镜像契约冻结的状态机与错误码，不自行扩展状态；真实并发与幂等以后端事务为准。
 - 本周不做 MQTT v2、Serial/BLE、Edge Collector、完整质量引擎、大波形、RAG/Agent 与新中间件。

@@ -1,0 +1,42 @@
+{
+  "apiErrors": [],
+  "consoleErrors": [
+    "1440x900 Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "shots": 18,
+  "viewports": [
+    {
+      "key": "1440x900",
+      "shots": [
+        "1440x900/record-list.png",
+        "1440x900/record-detail-published.png",
+        "1440x900/record-new.png",
+        "1440x900/collection-plans.png",
+        "1440x900/collection-plan-detail.png",
+        "1440x900/collection-batch-completed.png"
+      ]
+    },
+    {
+      "key": "1280x800",
+      "shots": [
+        "1280x800/record-list.png",
+        "1280x800/record-detail-published.png",
+        "1280x800/record-new.png",
+        "1280x800/collection-plans.png",
+        "1280x800/collection-plan-detail.png",
+        "1280x800/collection-batch-completed.png"
+      ]
+    },
+    {
+      "key": "390x844",
+      "shots": [
+        "390x844/record-list.png",
+        "390x844/record-detail-published.png",
+        "390x844/record-new.png",
+        "390x844/collection-plans.png",
+        "390x844/collection-plan-detail.png",
+        "390x844/collection-batch-completed.png"
+      ]
+    }
+  ]
+}
