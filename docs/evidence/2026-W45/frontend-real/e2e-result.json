@@ -1,0 +1,99 @@
+{
+  "apiErrors": [],
+  "consoleErrors": [
+    "admin 1440x900 Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "shots": 30,
+  "accounts": [
+    {
+      "key": "admin",
+      "viewports": [
+        {
+          "key": "1440x900",
+          "shots": [
+            "admin/1440x900/procurement-list.png",
+            "admin/1440x900/procurement-detail-approved.png",
+            "admin/1440x900/procurement-detail-completed.png",
+            "admin/1440x900/procurement-approval.png",
+            "admin/1440x900/procurement-settings.png"
+          ]
+        },
+        {
+          "key": "1280x800",
+          "shots": [
+            "admin/1280x800/procurement-list.png",
+            "admin/1280x800/procurement-detail-approved.png",
+            "admin/1280x800/procurement-detail-completed.png",
+            "admin/1280x800/procurement-approval.png",
+            "admin/1280x800/procurement-settings.png"
+          ]
+        },
+        {
+          "key": "390x844",
+          "shots": [
+            "admin/390x844/procurement-list.png",
+            "admin/390x844/procurement-detail-approved.png",
+            "admin/390x844/procurement-detail-completed.png",
+            "admin/390x844/procurement-approval.png",
+            "admin/390x844/procurement-settings.png"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "stockkeeper",
+      "viewports": [
+        {
+          "key": "1440x900",
+          "shots": [
+            "stockkeeper/1440x900/procurement-list.png",
+            "stockkeeper/1440x900/procurement-detail.png",
+            "stockkeeper/1440x900/receipt-detail.png"
+          ]
+        },
+        {
+          "key": "1280x800",
+          "shots": [
+            "stockkeeper/1280x800/procurement-list.png",
+            "stockkeeper/1280x800/procurement-detail.png",
+            "stockkeeper/1280x800/receipt-detail.png"
+          ]
+        },
+        {
+          "key": "390x844",
+          "shots": [
+            "stockkeeper/390x844/procurement-list.png",
+            "stockkeeper/390x844/procurement-detail.png",
+            "stockkeeper/390x844/receipt-detail.png"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "member",
+      "viewports": [
+        {
+          "key": "1440x900",
+          "shots": [
+            "member/1440x900/procurement-list.png",
+            "member/1440x900/procurement-detail.png"
+          ]
+        },
+        {
+          "key": "1280x800",
+          "shots": [
+            "member/1280x800/procurement-list.png",
+            "member/1280x800/procurement-detail.png"
+          ]
+        },
+        {
+          "key": "390x844",
+          "shots": [
+            "member/390x844/procurement-list.png",
+            "member/390x844/procurement-detail.png"
+          ]
+        }
+      ]
+    }
+  ]
+}
