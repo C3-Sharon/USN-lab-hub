@@ -1371,7 +1371,12 @@ export function createAssetFromInventory(payload, idempotencyKey) {
 // ========== 资产分类 ==========
 
 export function listAssetCategories(params = {}) {
-  if (!getMockEnabled()) return request.get('/api/asset-categories', { params })
+  if (!getMockEnabled()) {
+    return request.get('/api/asset-categories', { params }).then((data) => {
+      const items = Array.isArray(data) ? data : (data?.items || [])
+      return { items, total: items.length }
+    })
+  }
   if (!canAccessAssets()) return mockFail(403, '当前账号没有资产访问权限', 'ASSET_OPERATION_DENIED', null)
   if (currentMockScenario() === 'error') return mockFail(500, '资产分类加载失败', 'INTERNAL_ERROR', null)
   if (currentMockScenario() === 'empty') return Promise.resolve({ items: [], total: 0 })
