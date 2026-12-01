@@ -177,18 +177,21 @@ class AssetMediaApiIntegrationTest {
         String member = token(login("20260001", "20260001"));
         long projectAssetId = ((Number) data(post("/api/assets", admin, "asset-proj-media",
                 assetBody(categoryId, "SN-MEDIA-PROJ", 88.00, 1L))).get("id")).longValue();
-        data(uploadTo(admin, projectAssetId, "proj-upload", imageBytes(301), "proj.png", 1, 10));
+        Map<String, Object> uploaded = data(uploadTo(admin, projectAssetId, "proj-upload",
+                imageBytes(301), "proj.png", 1, 10));
+        Long mediaId = number(((Map<String, Object>) uploaded.get("media")).get("mediaId"));
 
         ResponseEntity<Map> hidden = get("/api/assets/" + projectAssetId + "/images", member);
         assertEquals(HttpStatus.NOT_FOUND, hidden.getStatusCode());
         assertEquals("ASSET_MEDIA_NOT_FOUND", hidden.getBody().get("reason"));
+        assertEquals(HttpStatus.NOT_FOUND,
+                getBytes("/api/media/" + mediaId + "/content", member).getStatusCode());
 
         jdbc.update("INSERT INTO lab_project_member(project_id,user_id,project_role) VALUES(1,2,'MEMBER')");
 
         List<Map<String, Object>> images = dataList(
                 get("/api/assets/" + projectAssetId + "/images", member));
         assertEquals(1, images.size());
-        Long mediaId = number(images.get(0).get("mediaId"));
 
         ResponseEntity<byte[]> content = getBytes("/api/media/" + mediaId + "/content", member);
         assertEquals(HttpStatus.OK, content.getStatusCode());
