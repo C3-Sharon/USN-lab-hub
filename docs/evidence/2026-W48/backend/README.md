@@ -77,6 +77,30 @@ BUILD SUCCESS
 
 Flyway 空库到 V15 全量迁移已在 `usn_hub_v15_test` 成功应用（V1→V15）；`IotWeek6ReadinessIntegrationTest` 断言应用顺序为 1,2,4,5,6,7,8,9,10,11,12,13,14,15。V13/V14/V15 均为 additive 迁移，旧业务记录、外键、金额、库存/预占、流水和媒体关联按各自迁移测试验证保留。
 
+## E10/E13 权限与资产独立验收
+
+在 `usn_hub_v15_test` 重建库后运行：
+
+```text
+AssetApiIntegrationTest
+19 tests, 0 failures, 0 errors, 0 skipped
+```
+
+覆盖：五角色资产权限矩阵、成本字段对 MEMBER 脱敏、库存转资产与原子流转、借用/交接/损坏归还/维护生命周期，以及资产动作不改变耗材库存或生成耗材发放流水。
+
+## 完整后端测试与打包
+
+```text
+Full backend test suite
+302 tests, 0 failures, 0 errors, 36 skipped
+BUILD SUCCESS
+
+Package (skip tests)
+BUILD SUCCESS
+```
+
+36 项跳过是既有的外部 MySQL 条件测试，不作为通过证据；E07/E08/E09/E10/E13 相关用例已分别在隔离 MySQL 8 中执行并通过。
+
 ## 复现与恢复
 
 1. 创建独立测试数据库 `usn_hub_v15_test`，不复用业务库；配置 MySQL URL、用户名和密码到环境变量。
