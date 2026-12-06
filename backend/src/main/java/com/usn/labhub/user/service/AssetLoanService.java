@@ -16,6 +16,7 @@ import com.usn.labhub.user.domain.vo.asset.AssetLoanVO;
 import com.usn.labhub.user.domain.vo.asset.AssetVO;
 import com.usn.labhub.user.mapper.AssetMapper;
 import org.springframework.beans.BeanUtils;
+import org.springframework.core.env.Environment;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +27,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -45,11 +47,14 @@ public class AssetLoanService {
     private final AssetMapper mapper;
     private final AssetAccessPolicy access;
     private final AssetSupport support;
+    private final Environment environment;
 
-    public AssetLoanService(AssetMapper mapper, AssetAccessPolicy access, AssetSupport support) {
+    public AssetLoanService(AssetMapper mapper, AssetAccessPolicy access, AssetSupport support,
+                            Environment environment) {
         this.mapper = mapper;
         this.access = access;
         this.support = support;
+        this.environment = environment;
     }
 
     @Transactional
@@ -310,6 +315,7 @@ public class AssetLoanService {
         if (!"NORMAL".equals(acceptedCondition)) {
             maintenanceId = createMaintenanceFromReturn(asset, loan, acceptedCondition,
                     acceptedNote, actorId, now);
+            failIfConfigured("AFTER_MAINTENANCE_CREATED", null);
         }
         linkMedia(loanId, asset.getId(), request.getMediaIds(), "RETURN");
         support.audit(key, asset.getId(),
@@ -330,6 +336,14 @@ public class AssetLoanService {
         }
         result.put("overdue", loan.getDueAt() != null && now.isAfter(loan.getDueAt()));
         return result;
+    }
+
+    private void failIfConfigured(String point, String requestedPoint) {
+        String configured = environment.getProperty("usnhub.asset.test-fault-point");
+        if (Arrays.asList(environment.getActiveProfiles()).contains("test")
+                && (point.equals(configured) || point.equals(requestedPoint))) {
+            throw AssetApiException.assetTransactionFailed();
+        }
     }
 
     private Long createMaintenanceFromReturn(AssetRecord asset, AssetLoanRecord loan,

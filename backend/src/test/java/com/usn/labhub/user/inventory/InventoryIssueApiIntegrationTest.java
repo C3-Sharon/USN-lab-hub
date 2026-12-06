@@ -792,6 +792,31 @@ class InventoryIssueApiIntegrationTest {
                 String.class, componentId));
     }
 
+    void verifySubmitRollbackAtControlledFailurePoint() {
+        assertEquals("AFTER_SUBMIT_RESERVATION",
+                environment.getProperty("usnhub.inventory.issue.test-fault-point"));
+        String member = token(login("20260001", "20260001"));
+        long requestId = ((Number) data(post("/api/inventory-issue-requests", member,
+                "fault-create-submit-1", requestBody())).get("id")).longValue();
+
+        assertReason(post("/api/inventory-issue-requests/" + requestId + "/submit",
+                        member, "fault-submit-rollback-1", submitBody(1)),
+                HttpStatus.INTERNAL_SERVER_ERROR, "INVENTORY_ISSUE_TRANSACTION_FAILED");
+
+        assertEquals("DRAFT", jdbc.queryForObject(
+                "SELECT status FROM lab_inventory_issue_request WHERE id=?", String.class, requestId));
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM lab_inventory_reservation WHERE request_id=?", Integer.class, requestId));
+        assertEquals("20.000:0.000", jdbc.queryForObject(
+                "SELECT CONCAT(on_hand_quantity,':',reserved_quantity) "
+                        + "FROM lab_component_inventory_balance WHERE component_id=?",
+                String.class, componentId));
+        assertEquals("20.000:0.000", jdbc.queryForObject(
+                "SELECT CONCAT(current_quantity,':',reserved_quantity) "
+                        + "FROM lab_inventory_batch WHERE component_id=?",
+                String.class, componentId));
+    }
+
     @Test
     @EnabledIfEnvironmentVariable(named = "USNHUB_TEST_MYSQL_URL", matches = "jdbc:mysql:.*")
     void serializesConcurrentSubmitsForSameAvailableStockOnMySql() throws Exception {
