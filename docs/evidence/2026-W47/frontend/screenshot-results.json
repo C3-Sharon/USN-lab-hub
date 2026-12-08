@@ -1,0 +1,197 @@
+{
+  "generatedAt": "2026-12-08T15:10:14.518Z",
+  "total": 38,
+  "overflow": [],
+  "results": [
+    {
+      "viewport": "1440x900",
+      "shot": "assets-list-admin",
+      "overflow": false
+    },
+    {
+      "viewport": "1440x900",
+      "shot": "asset-detail-admin",
+      "overflow": false
+    },
+    {
+      "viewport": "1440x900",
+      "shot": "asset-editor-admin",
+      "overflow": false
+    },
+    {
+      "viewport": "1440x900",
+      "shot": "asset-categories-admin",
+      "overflow": false
+    },
+    {
+      "viewport": "1440x900",
+      "shot": "assets-list-member",
+      "overflow": false
+    },
+    {
+      "viewport": "1440x900",
+      "shot": "loan-list-member",
+      "overflow": false
+    },
+    {
+      "viewport": "1440x900",
+      "shot": "loan-detail-overdue-member",
+      "overflow": false
+    },
+    {
+      "viewport": "1440x900",
+      "shot": "loan-return-stockkeeper",
+      "overflow": false
+    },
+    {
+      "viewport": "1440x900",
+      "shot": "maintenance-list-stockkeeper",
+      "overflow": false
+    },
+    {
+      "viewport": "1440x900",
+      "shot": "maintenance-detail-stockkeeper",
+      "overflow": false
+    },
+    {
+      "viewport": "1440x900",
+      "shot": "state-loading-assets",
+      "overflow": false
+    },
+    {
+      "viewport": "1440x900",
+      "shot": "state-empty-assets",
+      "overflow": false
+    },
+    {
+      "viewport": "1440x900",
+      "shot": "state-error-assets",
+      "overflow": false
+    },
+    {
+      "viewport": "1440x900",
+      "shot": "state-permission-asset-detail",
+      "overflow": false
+    },
+    {
+      "viewport": "1440x900",
+      "shot": "state-maintenance-assets",
+      "overflow": false
+    },
+    {
+      "viewport": "1440x900",
+      "shot": "state-unavailable-assets",
+      "overflow": false
+    },
+    {
+      "viewport": "1440x900",
+      "shot": "state-overdue-loan-detail",
+      "overflow": false
+    },
+    {
+      "viewport": "1440x900",
+      "shot": "state-conflict-asset-edit",
+      "overflow": false
+    },
+    {
+      "viewport": "1280x800",
+      "shot": "assets-list-admin",
+      "overflow": false
+    },
+    {
+      "viewport": "1280x800",
+      "shot": "asset-detail-admin",
+      "overflow": false
+    },
+    {
+      "viewport": "1280x800",
+      "shot": "asset-editor-admin",
+      "overflow": false
+    },
+    {
+      "viewport": "1280x800",
+      "shot": "asset-categories-admin",
+      "overflow": false
+    },
+    {
+      "viewport": "1280x800",
+      "shot": "assets-list-member",
+      "overflow": false
+    },
+    {
+      "viewport": "1280x800",
+      "shot": "loan-list-member",
+      "overflow": false
+    },
+    {
+      "viewport": "1280x800",
+      "shot": "loan-detail-overdue-member",
+      "overflow": false
+    },
+    {
+      "viewport": "1280x800",
+      "shot": "loan-return-stockkeeper",
+      "overflow": false
+    },
+    {
+      "viewport": "1280x800",
+      "shot": "maintenance-list-stockkeeper",
+      "overflow": false
+    },
+    {
+      "viewport": "1280x800",
+      "shot": "maintenance-detail-stockkeeper",
+      "overflow": false
+    },
+    {
+      "viewport": "390x844",
+      "shot": "assets-list-admin",
+      "overflow": false
+    },
+    {
+      "viewport": "390x844",
+      "shot": "asset-detail-admin",
+      "overflow": false
+    },
+    {
+      "viewport": "390x844",
+      "shot": "asset-editor-admin",
+      "overflow": false
+    },
+    {
+      "viewport": "390x844",
+      "shot": "asset-categories-admin",
+      "overflow": false
+    },
+    {
+      "viewport": "390x844",
+      "shot": "assets-list-member",
+      "overflow": false
+    },
+    {
+      "viewport": "390x844",
+      "shot": "loan-list-member",
+      "overflow": false
+    },
+    {
+      "viewport": "390x844",
+      "shot": "loan-detail-overdue-member",
+      "overflow": false
+    },
+    {
+      "viewport": "390x844",
+      "shot": "loan-return-stockkeeper",
+      "overflow": false
+    },
+    {
+      "viewport": "390x844",
+      "shot": "maintenance-list-stockkeeper",
+      "overflow": false
+    },
+    {
+      "viewport": "390x844",
+      "shot": "maintenance-detail-stockkeeper",
+      "overflow": false
+    }
+  ]
+}
