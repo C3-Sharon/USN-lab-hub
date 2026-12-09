@@ -792,6 +792,31 @@ class InventoryIssueApiIntegrationTest {
                 String.class, componentId));
     }
 
+    void verifySubmitRollbackAtControlledFailurePoint() {
+        assertEquals("AFTER_SUBMIT_RESERVATION",
+                environment.getProperty("usnhub.inventory.issue.test-fault-point"));
+        String member = token(login("20260001", "20260001"));
+        long requestId = ((Number) data(post("/api/inventory-issue-requests", member,
+                "fault-create-submit-1", requestBody())).get("id")).longValue();
+
+        assertReason(post("/api/inventory-issue-requests/" + requestId + "/submit",
+                        member, "fault-submit-rollback-1", submitBody(1)),
+                HttpStatus.INTERNAL_SERVER_ERROR, "INVENTORY_ISSUE_TRANSACTION_FAILED");
+
+        assertEquals("DRAFT", jdbc.queryForObject(
+                "SELECT status FROM lab_inventory_issue_request WHERE id=?", String.class, requestId));
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM lab_inventory_reservation WHERE request_id=?", Integer.class, requestId));
+        assertEquals("20.000:0.000", jdbc.queryForObject(
+                "SELECT CONCAT(on_hand_quantity,':',reserved_quantity) "
+                        + "FROM lab_component_inventory_balance WHERE component_id=?",
+                String.class, componentId));
+        assertEquals("20.000:0.000", jdbc.queryForObject(
+                "SELECT CONCAT(current_quantity,':',reserved_quantity) "
+                        + "FROM lab_inventory_batch WHERE component_id=?",
+                String.class, componentId));
+    }
+
     @Test
     @EnabledIfEnvironmentVariable(named = "USNHUB_TEST_MYSQL_URL", matches = "jdbc:mysql:.*")
     void serializesConcurrentSubmitsForSameAvailableStockOnMySql() throws Exception {
@@ -905,6 +930,51 @@ class InventoryIssueApiIntegrationTest {
             assertEquals(0, jdbc.queryForObject(
                     "SELECT COUNT(*) FROM lab_inventory_movement WHERE movement_type='ISSUE_OUT'", Integer.class));
         }
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "USNHUB_TEST_MYSQL_URL", matches = "jdbc:mysql:.*")
+    void serializesConcurrentConfirmIssueForSameRequestOnMySql() throws Exception {
+        String member = token(login("20260001", "20260001"));
+        String admin = token(login("admin", "admin123"));
+        long requestId = ((Number) data(post("/api/inventory-issue-requests", member,
+                "mysql-double-confirm-a", requestBody())).get("id")).longValue();
+        data(post("/api/inventory-issue-requests/" + requestId + "/submit", member,
+                "mysql-double-confirm-b", submitBody(1)));
+
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<ResponseEntity<Map>> first = executor.submit(() ->
+                    concurrentConfirmIssue(requestId, admin, "mysql-double-confirm-c", ready, start));
+            Future<ResponseEntity<Map>> second = executor.submit(() ->
+                    concurrentConfirmIssue(requestId, admin, "mysql-double-confirm-d", ready, start));
+            ready.await();
+            start.countDown();
+
+            ResponseEntity<Map> one = first.get();
+            ResponseEntity<Map> two = second.get();
+            int ok = (HttpStatus.OK.equals(one.getStatusCode()) ? 1 : 0)
+                    + (HttpStatus.OK.equals(two.getStatusCode()) ? 1 : 0);
+            int conflict = (HttpStatus.CONFLICT.equals(one.getStatusCode()) ? 1 : 0)
+                    + (HttpStatus.CONFLICT.equals(two.getStatusCode()) ? 1 : 0);
+            assertEquals(1, ok);
+            assertEquals(1, conflict);
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertEquals("ISSUED", jdbc.queryForObject(
+                "SELECT status FROM lab_inventory_issue_request WHERE id=?", String.class, requestId));
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM lab_inventory_fulfillment WHERE request_id=?", Integer.class, requestId));
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM lab_inventory_movement WHERE movement_type='ISSUE_OUT'", Integer.class));
+        assertEquals("15.000:0.000", jdbc.queryForObject(
+                "SELECT CONCAT(on_hand_quantity,':',reserved_quantity) "
+                        + "FROM lab_component_inventory_balance WHERE component_id=?",
+                String.class, componentId));
     }
 
     @Test

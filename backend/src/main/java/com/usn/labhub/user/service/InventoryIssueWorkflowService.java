@@ -283,6 +283,7 @@ public class InventoryIssueWorkflowService {
 
         reserveBalances(reservedDeltaByComponent, dbNow);
         createReservations(id, lineReservations, dbNow, expiresAt);
+        failIfConfigured("AFTER_SUBMIT_RESERVATION", null);
         if (!approvalRequired) {
             insertApproval(id, "AUTO_APPROVED", "SYSTEM", null, policy.version(),
                     support.json(snapshot), null, dbNow);

@@ -373,6 +373,34 @@ class AssetApiIntegrationTest {
                 String.class, maintenanceId));
     }
 
+    void verifyDamagedReturnRollbackAtControlledFailurePoint() {
+        String admin = token(login("admin", "admin123"));
+        String member = token(login("20260001", "20260001"));
+        long categoryId = createCategory(admin, "LOANF", "借用故障");
+        long assetId = ((Number) data(post("/api/assets", admin, "asset-loan-f-1",
+                assetBody(categoryId, "SN-LOANF-001", 50.00))).get("id")).longValue();
+        long loanId = ((Number) data(post("/api/asset-loans", member,
+                "loan-f-1", loanBody(assetId))).get("id")).longValue();
+
+        data(post("/api/asset-loans/" + loanId + "/confirm-handover", admin, "loan-f-2",
+                Map.of("loanVersion", 1, "assetVersion", 1, "condition", "外观完好")));
+        data(post("/api/asset-loans/" + loanId + "/request-return", member, "loan-f-3",
+                Map.of("loanVersion", 2, "condition", "DAMAGED", "note", "屏幕碎裂")));
+
+        assertReason(post("/api/asset-loans/" + loanId + "/confirm-return",
+                        admin, "loan-f-4", Map.of("loanVersion", 3, "assetVersion", 2,
+                                "acceptedCondition", "DAMAGED", "acceptedNote", "确认屏幕碎裂")),
+                HttpStatus.INTERNAL_SERVER_ERROR, "ASSET_TRANSACTION_FAILED");
+
+        assertEquals("RETURN_REQUESTED", jdbc.queryForObject(
+                "SELECT status FROM lab_asset_loan WHERE id=?", String.class, loanId));
+        assertEquals("BORROWED", jdbc.queryForObject(
+                "SELECT status FROM lab_asset WHERE id=?", String.class, assetId));
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM lab_asset_maintenance WHERE source_loan_id=?",
+                Integer.class, loanId));
+    }
+
     @Test
     void maintenanceLifecycleCompleteAndCancel() {
         String admin = token(login("admin", "admin123"));

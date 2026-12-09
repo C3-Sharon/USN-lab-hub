@@ -78,6 +78,11 @@ public class AssetApiException extends RuntimeException {
         return new AssetApiException(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER", "关联项目不存在");
     }
 
+    public static AssetApiException assetTransactionFailed() {
+        return new AssetApiException(HttpStatus.INTERNAL_SERVER_ERROR,
+                "ASSET_TRANSACTION_FAILED", "归还失败，资产状态未变化");
+    }
+
     public static AssetApiException userInvalid() {
         return new AssetApiException(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER", "责任人不存在");
     }
