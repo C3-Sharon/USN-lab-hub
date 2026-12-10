@@ -394,17 +394,26 @@ try {
 
     $handover = Get-ApiData (Invoke-JsonApi -Method POST -Path "/api/asset-loans/$loanId/confirm-handover" `
         -Token $stockKeeper.token -IdempotencyKey (New-IdempotencyKey) -Body @{
-            loanVersion = [int]$loan.loanVersion
-            assetVersion = [int]$loan.assetVersion
+            loanVersion = [int]$loan.version
+            assetVersion = [int]$asset.version
             condition = "complete"
             mediaIds = @()
         }) "asset handover"
     Assert-Equal $handover.loanStatus "BORROWED" "loan borrowed status"
     Assert-Equal $handover.assetStatus "BORROWED" "asset borrowed status"
 
+    $returnRequest = Get-ApiData (Invoke-JsonApi -Method POST -Path "/api/asset-loans/$loanId/request-return" `
+        -Token $requester.token -IdempotencyKey (New-IdempotencyKey) -Body @{
+            loanVersion = [int]$handover.loanVersion
+            condition = "DAMAGED"
+            note = "W48 closure damaged return"
+            mediaIds = @()
+        }) "asset return request"
+    Assert-Equal $returnRequest.status "RETURN_REQUESTED" "loan return requested status"
+
     $returned = Get-ApiData (Invoke-JsonApi -Method POST -Path "/api/asset-loans/$loanId/confirm-return" `
         -Token $stockKeeper.token -IdempotencyKey (New-IdempotencyKey) -Body @{
-            loanVersion = [int]$handover.loanVersion
+            loanVersion = [int]$returnRequest.version
             assetVersion = [int]$handover.assetVersion
             acceptedCondition = "DAMAGED"
             acceptedNote = "W48 closure damaged return"
