@@ -175,16 +175,22 @@ try {
     }
 
     # 1. Prepare one ACTIVE component with base unit PCS and no initial batches.
+    $manufacturer = Get-ApiData (Invoke-JsonApi -Method POST -Path "/api/component-manufacturers" `
+        -Token $admin.token -IdempotencyKey (New-IdempotencyKey) -Body @{
+            code = "W48MFG$runSuffix"
+            name = "W48 acceptance manufacturer $runSuffix"
+        }) "manufacturer create"
     $category = Get-ApiData (Invoke-JsonApi -Method POST -Path "/api/component-categories" `
         -Token $admin.token -IdempotencyKey (New-IdempotencyKey) -Body @{
+            code = "W48CAT$runSuffix"
             name = "W48 acceptance category $runSuffix"
             parentId = $null
             sortOrder = 10
         }) "component category create"
     $component = Get-ApiData (Invoke-JsonApi -Method POST -Path "/api/components" `
         -Token $admin.token -IdempotencyKey (New-IdempotencyKey) -Body @{
-            name = "W48 closure component"
-            manufacturerId = $null
+            name = "W48 closure component $runSuffix"
+            manufacturerId = [long]$manufacturer.id
             mpn = "W48-MPN-$runSuffix"
             categoryId = [long]$category.id
             packageType = "THT"
@@ -192,8 +198,26 @@ try {
             description = "W48 resource closure acceptance"
         }) "component create"
     $componentId = [long]$component.id
+    $snapshot = Get-ApiData (Invoke-JsonApi -Method POST -Path "/api/components/$componentId/spec-snapshots/manual" `
+        -Token $admin.token -IdempotencyKey (New-IdempotencyKey) -Body @{
+            componentVersion = [int]$component.version
+            sourceType = "MANUAL"
+            sourceUrl = $null
+            sourceNote = "W48 acceptance manual snapshot"
+            rawSpecs = @(@{ name = "Package"; value = "THT"; unit = $null })
+            specifications = @(@{
+                specCode = "package"
+                label = "Package"
+                valueType = "STRING"
+                rawValue = "THT"
+                normalizedValue = "THT"
+                unit = $null
+                sortOrder = 1
+            })
+            changeSummary = "W48 closure manual snapshot"
+        }) "component manual spec snapshot"
     $activated = Get-ApiData (Invoke-JsonApi -Method POST -Path "/api/components/$componentId/activate" `
-        -Token $admin.token -IdempotencyKey (New-IdempotencyKey) -Body @{ version = [int]$component.version }) "component activate"
+        -Token $admin.token -IdempotencyKey (New-IdempotencyKey) -Body @{ version = [int]$snapshot.componentVersion }) "component activate"
     Assert-Equal $activated.status "ACTIVE" "component active status"
 
     $initial = Get-Balance -ComponentId $componentId -Token $stockKeeper.token -Label "initial"
@@ -276,7 +300,7 @@ try {
     $secondConfirm = Get-ApiData (Invoke-JsonApi -Method POST -Path "/api/procurement-receipts/$($secondReceipt.id)/confirm" `
         -Token $stockKeeper.token -IdempotencyKey (New-IdempotencyKey) `
         -Body @{ receiptVersion = [int]$secondReceipt.version; orderVersion = [int]$secondReceipt.orderVersion }) "second receipt confirm"
-    Assert-Equal $secondConfirm.orderStatus "FULLY_RECEIVED" "fully received order status"
+    Assert-Equal $secondConfirm.orderStatus "RECEIVED" "fully received order status"
 
     $afterSecond = Get-Balance -ComponentId $componentId -Token $stockKeeper.token -Label "after second receipt"
     Assert-Equal ([decimal]$afterSecond.onHandQuantity) ([decimal]10) "onHand after second receipt"
@@ -296,13 +320,13 @@ try {
     $issueSubmit = Get-ApiData (Invoke-JsonApi -Method POST -Path "/api/inventory-issue-requests/$issueId/submit" `
         -Token $requester.token -IdempotencyKey (New-IdempotencyKey) `
         -Body @{ requestVersion = [int]$issue.version }) "issue submit"
-    $issueVersion = [int]$issueSubmit.requestVersion
+    $issueVersion = [int]$issueSubmit.version
 
     if ($issueSubmit.approvalRequired) {
         $issueApproved = Get-ApiData (Invoke-JsonApi -Method POST -Path "/api/inventory-issue-requests/$issueId/approve" `
             -Token $approver.token -IdempotencyKey (New-IdempotencyKey) `
             -Body @{ requestVersion = $issueVersion }) "issue approve"
-        $issueVersion = [int]$issueApproved.requestVersion
+        $issueVersion = [int]$issueApproved.version
     }
 
     $afterIssueSubmit = Get-Balance -ComponentId $componentId -Token $stockKeeper.token -Label "after issue submit"
@@ -340,12 +364,12 @@ try {
     # 6. Independent asset loan, damaged return and maintenance flow.
     $assetCategory = Get-ApiData (Invoke-JsonApi -Method POST -Path "/api/asset-categories" `
         -Token $admin.token -IdempotencyKey (New-IdempotencyKey) -Body @{
-            name = "W48 acceptance asset category"
-            description = "W48 closure"
+            code = "W48ASSET$runSuffix"
+            name = "W48 acceptance asset category $runSuffix"
         }) "asset category create"
     $asset = Get-ApiData (Invoke-JsonApi -Method POST -Path "/api/assets" `
         -Token $admin.token -IdempotencyKey (New-IdempotencyKey) -Body @{
-            name = "W48 closure oscilloscope"
+            name = "W48 closure oscilloscope $runSuffix"
             categoryId = [long]$assetCategory.id
             model = "DS1054Z"
             serialNo = "W48-$runSuffix"
@@ -363,7 +387,7 @@ try {
         -Token $requester.token -IdempotencyKey (New-IdempotencyKey) -Body @{
             assetId = $assetId
             purpose = "W48 closure borrowing"
-            dueAt = [DateTimeOffset]::Now.AddDays(3).ToString("o")
+            dueAt = [DateTime]::Now.AddDays(3).ToString("yyyy-MM-ddTHH:mm:ss")
             projectId = if ($ProjectId -gt 0) { $ProjectId } else { $null }
         }) "asset loan create"
     $loanId = [long]$loan.id
