@@ -1,0 +1,26 @@
+{
+  "date": "2026-12-10",
+  "mode": "VITE_USE_MOCK=false",
+  "backend": "http://127.0.0.1:8081",
+  "database": "usn_hub_v15_test",
+  "browser": "Playwright + Microsoft Edge headless",
+  "sixPagesSuccess": 18,
+  "nineStates": {
+    "loading": "state-loading-catalog-1440.png",
+    "empty": "state-empty-catalog-1440.png",
+    "error": "state-error-procurement-1440.png",
+    "permission": "state-permission-fulfillments-1440.png",
+    "conflict": "state-conflict-component-1440.png",
+    "success": "18 page screenshots",
+    "insufficient": "state-insufficient-dialog-1440.png",
+    "overquantity": "state-overquantity-receipt-1440.png",
+    "maintenance": "state-maintenance-asset-1440.png"
+  },
+  "expectedApiErrors": [
+    "500 GET /api/procurement-orders (error state injection)",
+    "409 PUT /api/components/9 (conflict state injection)"
+  ],
+  "fixes": [
+    "IssueLinesEditor quantity now syncs on change (@change=syncOut)"
+  ]
+}

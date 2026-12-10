@@ -38,6 +38,7 @@
         <span class="issue-line-label">领用数量 *</span>
         <el-input-number
           v-model="line.requestedQuantity"
+          @change="syncOut"
           :min="0.001"
           :precision="3"
           :step="1"
