@@ -57,6 +57,10 @@ class InventoryIssueSubmitFaultRollbackIntegrationTest extends InventoryIssueApi
     }
 
     @Override
+    void confirmIssueAcrossTwoBatchesWritesOneFulfillmentLinePerAllocation() {
+    }
+
+    @Override
     void confirmIssueReplaysAndRejectsNewKey() {
     }
 
