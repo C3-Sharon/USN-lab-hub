@@ -452,6 +452,41 @@ class InventoryIssueApiIntegrationTest {
     }
 
     @Test
+    void confirmIssueAcrossTwoBatchesWritesOneFulfillmentLinePerAllocation() {
+        seedSecondBatch();
+        String member = token(login("20260001", "20260001"));
+        String admin = token(login("admin", "admin123"));
+        String teacher = token(login("teacher001", "admin123"));
+        long requestId = ((Number) draftWithQuantity(member, "multi-batch-create", "25.000")
+                .get("id")).longValue();
+        data(post("/api/inventory-issue-requests/" + requestId + "/submit", member,
+                "multi-batch-submit", submitBody(1)));
+        data(post("/api/inventory-issue-requests/" + requestId + "/approve", teacher,
+                "multi-batch-approve", decisionBody(2, "同意")));
+
+        Map<String, Object> issued = data(post("/api/inventory-issue-requests/" + requestId
+                + "/confirm-issue", admin, "multi-batch-confirm", confirmBody(3, 1, "跨批次发放")));
+        assertEquals("ISSUED", issued.get("status"));
+        assertEquals(2, ((List<?>) issued.get("movements")).size());
+
+        long fulfillmentId = jdbc.queryForObject(
+                "SELECT id FROM lab_inventory_fulfillment WHERE request_id=?", Long.class, requestId);
+        assertEquals(2, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM lab_inventory_fulfillment_line WHERE fulfillment_id=?",
+                Integer.class, fulfillmentId));
+        assertEquals(2, jdbc.queryForObject(
+                "SELECT COUNT(DISTINCT batch_id) FROM lab_inventory_fulfillment_line WHERE fulfillment_id=?",
+                Integer.class, fulfillmentId));
+        assertEquals(0, new BigDecimal("25.000").compareTo(jdbc.queryForObject(
+                "SELECT SUM(quantity) FROM lab_inventory_fulfillment_line WHERE fulfillment_id=?",
+                BigDecimal.class, fulfillmentId)));
+        assertEquals("5.000:0.000", jdbc.queryForObject(
+                "SELECT CONCAT(on_hand_quantity,':',reserved_quantity) "
+                        + "FROM lab_component_inventory_balance WHERE component_id=?",
+                String.class, componentId));
+    }
+
+    @Test
     void confirmIssueReplaysAndRejectsNewKey() {
         String member = token(login("20260001", "20260001"));
         String admin = token(login("admin", "admin123"));
