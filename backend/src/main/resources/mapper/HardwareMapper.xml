@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.usn.labhub.user.mapper.HardwareMapper">
+
+    <sql id="productColumns">
+        id, project_id AS projectId, code, normalized_code AS normalizedCode,
+        name, category, owner_id AS ownerId, team_name AS teamName,
+        summary, status, version, created_by AS createdBy, create_time AS createTime,
+        updated_by AS updatedBy, update_time AS updateTime
+    </sql>
+
+    <sql id="versionColumns">
+        id, product_id AS productId, version_no AS versionNo,
+        normalized_version_no AS normalizedVersionNo, codename, status, version,
+        created_by AS createdBy, create_time AS createTime,
+        updated_by AS updatedBy, update_time AS updateTime
+    </sql>
+
+    <insert id="insertProduct" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO lab_hardware_product(
+            project_id, code, normalized_code, name, category, owner_id,
+            team_name, summary, status, version, created_by, create_time,
+            updated_by, update_time
+        ) VALUES(
+            #{projectId}, #{code}, #{normalizedCode}, #{name}, #{category}, #{ownerId},
+            #{teamName}, #{summary}, #{status}, #{version}, #{createdBy}, #{createTime},
+            #{updatedBy}, #{updateTime}
+        )
+    </insert>
+
+    <select id="selectProductById"
+            resultType="com.usn.labhub.user.domain.entity.hardware.HardwareProductRecord">
+        SELECT <include refid="productColumns"/>
+        FROM lab_hardware_product WHERE id = #{id}
+    </select>
+
+    <select id="selectProductForUpdate"
+            resultType="com.usn.labhub.user.domain.entity.hardware.HardwareProductRecord">
+        SELECT <include refid="productColumns"/>
+        FROM lab_hardware_product WHERE id = #{id} FOR UPDATE
+    </select>
+
+    <update id="updateProductStatus">
+        UPDATE lab_hardware_product
+        SET status = #{toStatus},
+            version = version + 1,
+            updated_by = #{actorId},
+            update_time = #{now}
+        WHERE id = #{id}
+          AND version = #{version}
+          AND status = #{fromStatus}
+    </update>
+
+    <insert id="insertVersion" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO lab_hardware_version(
+            product_id, version_no, normalized_version_no, codename, status, version,
+            created_by, create_time, updated_by, update_time
+        ) VALUES(
+            #{productId}, #{versionNo}, #{normalizedVersionNo}, #{codename}, #{status}, #{version},
+            #{createdBy}, #{createTime}, #{updatedBy}, #{updateTime}
+        )
+    </insert>
+
+    <select id="selectVersionById"
+            resultType="com.usn.labhub.user.domain.entity.hardware.HardwareVersionRecord">
+        SELECT <include refid="versionColumns"/>
+        FROM lab_hardware_version WHERE id = #{id}
+    </select>
+
+    <select id="selectVersionForUpdate"
+            resultType="com.usn.labhub.user.domain.entity.hardware.HardwareVersionRecord">
+        SELECT <include refid="versionColumns"/>
+        FROM lab_hardware_version WHERE id = #{id} FOR UPDATE
+    </select>
+
+    <update id="updateVersionStatus">
+        UPDATE lab_hardware_version
+        SET status = #{toStatus},
+            version = version + 1,
+            updated_by = #{actorId},
+            update_time = #{now}
+        WHERE id = #{id}
+          AND version = #{version}
+          AND status = #{fromStatus}
+    </update>
+
+</mapper>
