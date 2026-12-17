@@ -154,9 +154,11 @@ STOCK_KEEPER/SYSTEM_ADMIN 可在 APPROVED 且未发放时通过 `reallocate` 改
 
 ### D11 盘点修正范围
 
-**推荐：W46 冻结 `STOCKTAKE_ADJUSTMENT` 语义但不实现写 API；第 12 周恢复。**
+**W49 第 13 周 FROZEN（业务语义，取代 W46 原排期，依据 W48 D8）。第 14 周 W50 实现并联调盘点写 API，包括 STOCKTAKE_ADJUSTMENT。** W49 不开放入口、不迁移、不写流水。W50 产品确认路由与错误码，后端负责授权、事务、审计及恢复验证，前端负责实盘录入、独立复核和冲突刷新。
 
-第 12 周必须新增盘点单、账面量/实盘量、差异复核、正负调整、双人确认和恢复证据。W46 只保留 movementType，不允许通用 adjustment 接口，以免变相直接改库存。
+字段草案：盘点单 id、counterId、reviewerId（正 long，复核前 reviewerId 为空），status（下列枚举），version（非负 long 乐观锁）。每单至少一行，batchId（正 long）单内唯一，bookQuantity（建单时服务端快照 currentQuantity）、actualQuantity（提交必填，非负）、deltaQuantity（服务端计算实盘减账面）均 decimal(19,3)，沿用批次单位。例 10 件实盘 8 件记 -2，12 件记 +2。差异行必填 reason，驳回必填 reviewNote（均非空文本）。
+
+STOCK_KEEPER 建单 DRAFT，盘点人录入并确认提交 → PENDING_REVIEW，另一名 STOCK_KEEPER 或 SYSTEM_ADMIN 逐行核对后整单确认 → POSTED，或驳回 → REJECTED。终态只读，驳回重建，禁止自审和代签。仅 POSTED 入账。锁定批次并重验快照及变更版本，账变或实盘低于预占则整单回滚，驳回重盘。每非零行唯一关联一条有符号 STOCKTAKE_ADJUSTMENT，同事务更新批次与汇总，零差保留双签无流水。保留两人、时间、理由及前后值。并发或重试只能入账一次，禁止直接改余额。恢复验证须以流水重算并核对批次、汇总和预占。
 
 ### D12 项目关联与可见性
 
@@ -344,7 +346,7 @@ ReturnLine 引用原 fulfillmentLineId、batchId、quantity；累计确认退回
 | RETURN_IN | 正 | 确认退回，固定回原批次 |
 | LOSS_OUT | 负 | 受控损耗，不能扣预占数量 |
 | SCRAP_OUT | 负 | 受控报废，不能扣预占数量 |
-| STOCKTAKE_ADJUSTMENT | 正或负 | 仅冻结枚举；W46 无写 API，第 12 周恢复 |
+| STOCKTAKE_ADJUSTMENT | 正或负 | 仅冻结枚举；W46 无写 API，W50 实现 |
 
 流水继续追加写、不可修改或删除，保存 balanceBefore/After、batchBefore/After、operator、sourceType/sourceId、reason 和 requestId。
 
@@ -733,7 +735,7 @@ test profile 在第一条 ISSUE_OUT 写入后抛出受控异常：
 - 验证 V1→V14 干净库和含 V13 采购/批次/余额/流水/媒体事实的 V13→V14；迁移前后 W45 主流程事实不变。
 - 应用回滚保留 V14 表/列，不执行破坏性 down migration；旧应用忽略新增列。
 - W46 不影响 mediaId、采购附件 ACL、MQTT、知识、RAG 或 Agent。
-- 第 12 周恢复 STOCKTAKE_ADJUSTMENT 与资源闭环；第 13-15 周 BOM/装配只能调用受控库存命令，不得直接扣表。
+- W50 实现 STOCKTAKE_ADJUSTMENT；第 13-15 周 BOM/装配只能调用受控库存命令，不得直接扣表。
 
 ## 15. 可独立执行的验收脚本
 
@@ -765,7 +767,7 @@ SYSTEM_ADMIN 可用于冒烟，但不能代替全部角色后宣称权限门通�
 - [x] D8 20% 库存紧张规则及 component 数量覆盖
 - [x] D9 全局角色、项目角色与职责分离
 - [x] D10 W46 实现 RETURN_IN/LOSS_OUT/SCRAP_OUT
-- [x] D11 STOCKTAKE_ADJUSTMENT 冻结语义、第 12 周实现
+- [x] D11 STOCKTAKE_ADJUSTMENT 冻结语义、W50 实现
 - [x] D12 项目可选关联、成本与存在性零泄露
 - [x] 后端提交 V14、模型、固定锁序、条件更新、幂等、过期释放、真实 MySQL 双并发和故障注入书面结论（2026-11-17；结论为需调整后可实现，见 W46 §8.1）
 - [x] 后端对五项产品修订完成轻量复核并明确确认无阻塞项（2026-11-17；见 W46 §8.4）
