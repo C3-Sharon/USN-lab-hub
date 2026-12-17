@@ -84,4 +84,77 @@
           AND status = #{fromStatus}
     </update>
 
+    <select id="selectProjectContext"
+            resultType="com.usn.labhub.user.domain.entity.hardware.HardwareProjectContext">
+        SELECT p.id AS projectId, p.status AS projectStatus,
+               pm.project_role AS projectRole
+        FROM lab_project p
+        LEFT JOIN lab_project_member pm
+            ON pm.project_id = p.id AND pm.user_id = #{userId}
+        WHERE p.id = #{projectId}
+    </select>
+
+    <select id="isProjectMember" resultType="boolean">
+        SELECT CASE WHEN EXISTS(
+            SELECT 1 FROM lab_project_member
+            WHERE project_id = #{projectId} AND user_id = #{userId}
+        ) THEN TRUE ELSE FALSE END
+    </select>
+
+    <select id="selectProductsByProject"
+            resultType="com.usn.labhub.user.domain.entity.hardware.HardwareProductRecord">
+        SELECT <include refid="productColumns"/>
+        FROM lab_hardware_product
+        WHERE project_id = #{projectId}
+        ORDER BY id ASC
+    </select>
+
+    <update id="updateProductFields">
+        UPDATE lab_hardware_product
+        <set>
+            <if test="name != null">name = #{name},</if>
+            <if test="category != null">category = #{category},</if>
+            <if test="ownerId != null">owner_id = #{ownerId},</if>
+            <if test="teamName != null">team_name = #{teamName},</if>
+            <if test="summary != null">summary = #{summary},</if>
+            version = version + 1,
+            updated_by = #{actorId},
+            update_time = #{now}
+        </set>
+        WHERE id = #{id}
+          AND version = #{version}
+    </update>
+
+    <select id="selectVersionsByProduct"
+            resultType="com.usn.labhub.user.domain.entity.hardware.HardwareVersionRecord">
+        SELECT <include refid="versionColumns"/>
+        FROM lab_hardware_version
+        WHERE product_id = #{productId}
+        ORDER BY id ASC
+    </select>
+
+    <insert id="insertLink" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO lab_project_hardware_version(
+            project_id, hardware_version_id, created_by, create_time
+        ) VALUES(
+            #{projectId}, #{hardwareVersionId}, #{createdBy}, #{createTime}
+        )
+    </insert>
+
+    <select id="selectLinksByProject"
+            resultType="com.usn.labhub.user.domain.vo.hardware.HardwareLinkVO">
+        SELECT link.id,
+               link.project_id AS projectId,
+               link.hardware_version_id AS hardwareVersionId,
+               version.version_no AS versionNo,
+               version.codename,
+               version.status,
+               version.version
+        FROM lab_project_hardware_version link
+        JOIN lab_hardware_version version
+            ON version.id = link.hardware_version_id
+        WHERE link.project_id = #{projectId}
+        ORDER BY link.id ASC
+    </select>
+
 </mapper>
