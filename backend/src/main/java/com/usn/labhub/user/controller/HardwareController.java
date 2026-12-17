@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
@@ -30,6 +31,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/projects/{projectId}")
@@ -50,11 +52,12 @@ public class HardwareController {
 
     @PostMapping("/hardware-products")
     @Operation(summary = "创建产品")
-    public ResponseEntity<Result<HardwareProductVO>> createProduct(
+    public ResponseEntity<Result<Map<String, Object>>> createProduct(
             @PathVariable Long projectId,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody HardwareProductCreateDTO request) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(Result.success(service.createProduct(projectId, request)));
+                .body(Result.success(service.createProduct(projectId, request, idempotencyKey)));
     }
 
     @GetMapping("/hardware-products/{productId}")
@@ -66,18 +69,24 @@ public class HardwareController {
 
     @PatchMapping("/hardware-products/{productId}")
     @Operation(summary = "修改产品")
-    public Result<HardwareProductVO> updateProduct(
+    public Result<Map<String, Object>> updateProduct(
             @PathVariable Long projectId,
             @PathVariable Long productId,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch,
             @Valid @RequestBody HardwareProductUpdateDTO request) {
-        return Result.success(service.updateProduct(projectId, productId, request));
+        return Result.success(service.updateProduct(projectId, productId, request,
+                idempotencyKey, ifMatch));
     }
 
     @PostMapping("/hardware-products/{productId}/archive")
     @Operation(summary = "归档产品")
-    public Result<HardwareProductVO> archiveProduct(@PathVariable Long projectId,
-                                                    @PathVariable Long productId) {
-        return Result.success(service.archiveProduct(projectId, productId));
+    public Result<Map<String, Object>> archiveProduct(
+            @PathVariable Long projectId,
+            @PathVariable Long productId,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch) {
+        return Result.success(service.archiveProduct(projectId, productId, idempotencyKey, ifMatch));
     }
 
     @GetMapping("/hardware-products/{productId}/versions")
@@ -89,12 +98,14 @@ public class HardwareController {
 
     @PostMapping("/hardware-products/{productId}/versions")
     @Operation(summary = "创建版本草稿")
-    public ResponseEntity<Result<HardwareVersionVO>> createVersion(
+    public ResponseEntity<Result<Map<String, Object>>> createVersion(
             @PathVariable Long projectId,
             @PathVariable Long productId,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody HardwareVersionCreateDTO request) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(Result.success(service.createVersion(projectId, productId, request)));
+                .body(Result.success(service.createVersion(projectId, productId, request,
+                        idempotencyKey)));
     }
 
     @GetMapping("/hardware-products/{productId}/versions/{versionId}")
@@ -107,18 +118,26 @@ public class HardwareController {
 
     @PostMapping("/hardware-products/{productId}/versions/{versionId}/publish")
     @Operation(summary = "发布版本")
-    public Result<HardwareVersionVO> publish(@PathVariable Long projectId,
-                                             @PathVariable Long productId,
-                                             @PathVariable Long versionId) {
-        return Result.success(service.publishVersion(projectId, productId, versionId));
+    public Result<Map<String, Object>> publish(@PathVariable Long projectId,
+                                               @PathVariable Long productId,
+                                               @PathVariable Long versionId,
+                                               @RequestHeader("Idempotency-Key") String idempotencyKey,
+                                               @RequestHeader(value = "If-Match", required = false)
+                                               String ifMatch) {
+        return Result.success(service.publishVersion(projectId, productId, versionId,
+                idempotencyKey, ifMatch));
     }
 
     @PostMapping("/hardware-products/{productId}/versions/{versionId}/deprecate")
     @Operation(summary = "废弃版本")
-    public Result<HardwareVersionVO> deprecate(@PathVariable Long projectId,
-                                               @PathVariable Long productId,
-                                               @PathVariable Long versionId) {
-        return Result.success(service.deprecateVersion(projectId, productId, versionId));
+    public Result<Map<String, Object>> deprecate(@PathVariable Long projectId,
+                                                 @PathVariable Long productId,
+                                                 @PathVariable Long versionId,
+                                                 @RequestHeader("Idempotency-Key") String idempotencyKey,
+                                                 @RequestHeader(value = "If-Match", required = false)
+                                                 String ifMatch) {
+        return Result.success(service.deprecateVersion(projectId, productId, versionId,
+                idempotencyKey, ifMatch));
     }
 
     @GetMapping("/hardware-versions")
@@ -129,28 +148,37 @@ public class HardwareController {
 
     @PostMapping("/hardware-versions")
     @Operation(summary = "选用硬件版本")
-    public ResponseEntity<Result<HardwareLinkVO>> createLink(
+    public ResponseEntity<Result<Map<String, Object>>> createLink(
             @PathVariable Long projectId,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody HardwareLinkCreateDTO request) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(Result.success(service.createLink(projectId, request)));
+                .body(Result.success(service.createLink(projectId, request, idempotencyKey)));
     }
 
     @PostMapping(value = "/hardware-products/{productId}/images",
             consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @Operation(summary = "上传产品图片")
-    public Result<HardwareProductVO> uploadImage(@PathVariable Long projectId,
-                                                 @PathVariable Long productId,
-                                                 @RequestPart("file") MultipartFile file) {
-        return Result.success(service.uploadProductImage(projectId, productId, file));
+    public Result<Map<String, Object>> uploadImage(@PathVariable Long projectId,
+                                                   @PathVariable Long productId,
+                                                   @RequestHeader("Idempotency-Key") String idempotencyKey,
+                                                   @RequestHeader(value = "If-Match", required = false)
+                                                   String ifMatch,
+                                                   @RequestPart("file") MultipartFile file) {
+        return Result.success(service.uploadProductImage(projectId, productId, file,
+                idempotencyKey, ifMatch));
     }
 
     @DeleteMapping("/hardware-products/{productId}/images/{mediaId}")
     @Operation(summary = "删除产品图片")
-    public Result<HardwareProductVO> deleteImage(@PathVariable Long projectId,
-                                                 @PathVariable Long productId,
-                                                 @PathVariable Long mediaId) {
-        return Result.success(service.deleteProductImage(projectId, productId, mediaId));
+    public Result<Map<String, Object>> deleteImage(@PathVariable Long projectId,
+                                                   @PathVariable Long productId,
+                                                   @PathVariable Long mediaId,
+                                                   @RequestHeader("Idempotency-Key") String idempotencyKey,
+                                                   @RequestHeader(value = "If-Match", required = false)
+                                                   String ifMatch) {
+        return Result.success(service.deleteProductImage(projectId, productId, mediaId,
+                idempotencyKey, ifMatch));
     }
 
     @GetMapping("/hardware-products/{productId}/images/{mediaId}")
@@ -168,23 +196,31 @@ public class HardwareController {
     @PostMapping(value = "/hardware-products/{productId}/versions/{versionId}/attachments",
             consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @Operation(summary = "上传版本附件")
-    public Result<HardwareVersionVO> uploadAttachment(@PathVariable Long projectId,
-                                                      @PathVariable Long productId,
-                                                      @PathVariable Long versionId,
-                                                      @RequestPart("file") MultipartFile file,
-                                                      @RequestParam String kind) {
+    public Result<Map<String, Object>> uploadAttachment(@PathVariable Long projectId,
+                                                        @PathVariable Long productId,
+                                                        @PathVariable Long versionId,
+                                                        @RequestHeader("Idempotency-Key")
+                                                        String idempotencyKey,
+                                                        @RequestHeader(value = "If-Match",
+                                                                required = false) String ifMatch,
+                                                        @RequestPart("file") MultipartFile file,
+                                                        @RequestParam String kind) {
         return Result.success(service.uploadVersionAttachment(
-                projectId, productId, versionId, file, kind));
+                projectId, productId, versionId, file, kind, idempotencyKey, ifMatch));
     }
 
     @DeleteMapping("/hardware-products/{productId}/versions/{versionId}/attachments/{mediaId}")
     @Operation(summary = "删除版本附件")
-    public Result<HardwareVersionVO> deleteAttachment(@PathVariable Long projectId,
-                                                      @PathVariable Long productId,
-                                                      @PathVariable Long versionId,
-                                                      @PathVariable Long mediaId) {
+    public Result<Map<String, Object>> deleteAttachment(@PathVariable Long projectId,
+                                                        @PathVariable Long productId,
+                                                        @PathVariable Long versionId,
+                                                        @PathVariable Long mediaId,
+                                                        @RequestHeader("Idempotency-Key")
+                                                        String idempotencyKey,
+                                                        @RequestHeader(value = "If-Match",
+                                                                required = false) String ifMatch) {
         return Result.success(service.deleteVersionAttachment(
-                projectId, productId, versionId, mediaId));
+                projectId, productId, versionId, mediaId, idempotencyKey, ifMatch));
     }
 
     @GetMapping("/hardware-products/{productId}/versions/{versionId}/attachments/{mediaId}")

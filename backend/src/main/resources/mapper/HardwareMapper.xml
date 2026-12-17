@@ -166,4 +166,24 @@
         ORDER BY link.id ASC
     </select>
 
+    <insert id="claimIdempotency">
+        INSERT IGNORE INTO lab_request_idempotency(
+            actor_id, operation, idempotency_key, request_digest, status, create_time, update_time
+        ) VALUES (#{actorId}, #{operation}, #{key}, #{digest}, 'PROCESSING', #{now}, #{now})
+    </insert>
+
+    <select id="selectIdempotency"
+            resultType="com.usn.labhub.user.domain.entity.experiment.IdempotencyRow">
+        SELECT request_digest AS requestDigest, status, response_json AS responseJson
+        FROM lab_request_idempotency
+        WHERE actor_id = #{actorId} AND operation = #{operation} AND idempotency_key = #{key}
+    </select>
+
+    <update id="completeIdempotency">
+        UPDATE lab_request_idempotency
+        SET status = 'COMPLETED', response_code = 200, response_json = #{responseJson}, update_time = #{now}
+        WHERE actor_id = #{actorId} AND operation = #{operation} AND idempotency_key = #{key}
+          AND status = 'PROCESSING'
+    </update>
+
 </mapper>

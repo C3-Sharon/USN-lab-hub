@@ -17,6 +17,7 @@ import com.usn.labhub.user.domain.vo.hardware.HardwareVersionVO;
 import com.usn.labhub.user.hardware.HardwareAccessPolicy;
 import com.usn.labhub.user.hardware.HardwareApiException;
 import com.usn.labhub.user.hardware.HardwareStateMachine;
+import com.usn.labhub.user.hardware.HardwareSupport;
 import com.usn.labhub.user.mapper.HardwareMapper;
 import com.usn.labhub.user.mapper.HardwareMediaMapper;
 import com.usn.labhub.user.media.CommittedMedia;
@@ -56,13 +57,16 @@ public class HardwareService {
     private final HardwareAccessPolicy accessPolicy;
     private final HardwareMediaMapper mediaMapper;
     private final MediaStoragePort storage;
+    private final HardwareSupport support;
 
     public HardwareService(HardwareMapper mapper, HardwareAccessPolicy accessPolicy,
-                           HardwareMediaMapper mediaMapper, MediaStoragePort storage) {
+                           HardwareMediaMapper mediaMapper, MediaStoragePort storage,
+                           HardwareSupport support) {
         this.mapper = mapper;
         this.accessPolicy = accessPolicy;
         this.mediaMapper = mediaMapper;
         this.storage = storage;
+        this.support = support;
     }
 
     public List<HardwareProductVO> listProducts(Long projectId) {
@@ -73,36 +77,39 @@ public class HardwareService {
     }
 
     @Transactional
-    public HardwareProductVO createProduct(Long projectId, HardwareProductCreateDTO request) {
-        Long actorId = requiredUserId();
+    public Map<String, Object> createProduct(Long projectId, HardwareProductCreateDTO request,
+                                             String idempotencyKey) {
         requireManageContext(projectId);
-        if (!mapper.isProjectMember(projectId, request.getOwnerId())) {
-            throw HardwareApiException.invalidParameter("责任人不是项目成员");
-        }
+        return support.idempotent("HW_CREATE_PRODUCT", idempotencyKey, request, () -> {
+            Long actorId = requiredUserId();
+            if (!mapper.isProjectMember(projectId, request.getOwnerId())) {
+                throw HardwareApiException.invalidParameter("责任人不是项目成员");
+            }
 
-        LocalDateTime now = LocalDateTime.now();
-        HardwareProductRecord product = new HardwareProductRecord();
-        product.setProjectId(projectId);
-        product.setCode(request.getCode().trim());
-        product.setNormalizedCode(normalizeCode(request.getCode()));
-        product.setName(request.getName().trim());
-        product.setCategory(request.getCategory().trim());
-        product.setOwnerId(request.getOwnerId());
-        product.setTeamName(trimToNull(request.getTeamName()));
-        product.setSummary(trimToNull(request.getSummary()));
-        product.setStatus(HardwareStateMachine.PRODUCT_ACTIVE);
-        product.setVersion(0L);
-        product.setCreatedBy(actorId);
-        product.setUpdatedBy(actorId);
-        product.setCreateTime(now);
-        product.setUpdateTime(now);
+            LocalDateTime now = LocalDateTime.now();
+            HardwareProductRecord product = new HardwareProductRecord();
+            product.setProjectId(projectId);
+            product.setCode(request.getCode().trim());
+            product.setNormalizedCode(normalizeCode(request.getCode()));
+            product.setName(request.getName().trim());
+            product.setCategory(request.getCategory().trim());
+            product.setOwnerId(request.getOwnerId());
+            product.setTeamName(trimToNull(request.getTeamName()));
+            product.setSummary(trimToNull(request.getSummary()));
+            product.setStatus(HardwareStateMachine.PRODUCT_ACTIVE);
+            product.setVersion(0L);
+            product.setCreatedBy(actorId);
+            product.setUpdatedBy(actorId);
+            product.setCreateTime(now);
+            product.setUpdateTime(now);
 
-        try {
-            mapper.insertProduct(product);
-        } catch (DuplicateKeyException exception) {
-            throw HardwareApiException.duplicate();
-        }
-        return toProductVO(product);
+            try {
+                mapper.insertProduct(product);
+            } catch (DuplicateKeyException exception) {
+                throw HardwareApiException.duplicate();
+            }
+            return toProductVO(product);
+        });
     }
 
     public HardwareProductVO getProduct(Long projectId, Long productId) {
@@ -115,57 +122,66 @@ public class HardwareService {
     }
 
     @Transactional
-    public HardwareProductVO updateProduct(Long projectId, Long productId,
-                                           HardwareProductUpdateDTO request) {
-        Long actorId = requiredUserId();
+    public Map<String, Object> updateProduct(Long projectId, Long productId,
+                                             HardwareProductUpdateDTO request,
+                                             String idempotencyKey, String ifMatch) {
         requireManageContext(projectId);
-        HardwareProductRecord product = mapper.selectProductForUpdate(productId);
-        if (product == null || !projectId.equals(product.getProjectId())) {
-            throw HardwareApiException.notFound();
-        }
-        if (HardwareStateMachine.PRODUCT_ARCHIVED.equals(product.getStatus())) {
-            throw HardwareApiException.immutable();
-        }
-        if (request.getOwnerId() != null
-                && !mapper.isProjectMember(projectId, request.getOwnerId())) {
-            throw HardwareApiException.invalidParameter("责任人不是项目成员");
-        }
+        return support.idempotent("HW_UPDATE_PRODUCT", idempotencyKey, request, () -> {
+            Long actorId = requiredUserId();
+            HardwareProductRecord product = mapper.selectProductForUpdate(productId);
+            if (product == null || !projectId.equals(product.getProjectId())) {
+                throw HardwareApiException.notFound();
+            }
+            if (HardwareStateMachine.PRODUCT_ARCHIVED.equals(product.getStatus())) {
+                throw HardwareApiException.immutable();
+            }
+            if (request.getOwnerId() != null
+                    && !mapper.isProjectMember(projectId, request.getOwnerId())) {
+                throw HardwareApiException.invalidParameter("责任人不是项目成员");
+            }
+            support.requireIfMatch(ifMatch, product.getVersion());
 
-        int updated = mapper.updateProductFields(
-                productId,
-                product.getVersion(),
-                trimToNull(request.getName()),
-                trimToNull(request.getCategory()),
-                request.getOwnerId(),
-                trimToNull(request.getTeamName()),
-                trimToNull(request.getSummary()),
-                actorId,
-                LocalDateTime.now());
-        if (updated != 1) {
-            throw HardwareApiException.staleVersion();
-        }
-        return toProductVO(mapper.selectProductById(productId));
+            int updated = mapper.updateProductFields(
+                    productId,
+                    product.getVersion(),
+                    trimToNull(request.getName()),
+                    trimToNull(request.getCategory()),
+                    request.getOwnerId(),
+                    trimToNull(request.getTeamName()),
+                    trimToNull(request.getSummary()),
+                    actorId,
+                    LocalDateTime.now());
+            if (updated != 1) {
+                throw HardwareApiException.staleVersion();
+            }
+            return toProductVO(mapper.selectProductById(productId));
+        });
     }
 
     @Transactional
-    public HardwareProductVO archiveProduct(Long projectId, Long productId) {
-        Long actorId = requiredUserId();
+    public Map<String, Object> archiveProduct(Long projectId, Long productId,
+                                              String idempotencyKey, String ifMatch) {
         requirePrivilegedContext(projectId);
-        HardwareProductRecord product = mapper.selectProductForUpdate(productId);
-        if (product == null || !projectId.equals(product.getProjectId())) {
-            throw HardwareApiException.notFound();
-        }
-        if (!HardwareStateMachine.PRODUCT_ACTIVE.equals(product.getStatus())) {
-            throw HardwareApiException.immutable();
-        }
-        int updated = mapper.updateProductStatus(
-                productId, product.getVersion(),
-                HardwareStateMachine.PRODUCT_ACTIVE, HardwareStateMachine.PRODUCT_ARCHIVED,
-                actorId, LocalDateTime.now());
-        if (updated != 1) {
-            throw HardwareApiException.staleVersion();
-        }
-        return toProductVO(mapper.selectProductById(productId));
+        return support.idempotent("HW_ARCHIVE_PRODUCT", idempotencyKey,
+                Map.of("productId", productId), () -> {
+                    Long actorId = requiredUserId();
+                    HardwareProductRecord product = mapper.selectProductForUpdate(productId);
+                    if (product == null || !projectId.equals(product.getProjectId())) {
+                        throw HardwareApiException.notFound();
+                    }
+                    if (!HardwareStateMachine.PRODUCT_ACTIVE.equals(product.getStatus())) {
+                        throw HardwareApiException.immutable();
+                    }
+                    support.requireIfMatch(ifMatch, product.getVersion());
+                    int updated = mapper.updateProductStatus(
+                            productId, product.getVersion(),
+                            HardwareStateMachine.PRODUCT_ACTIVE, HardwareStateMachine.PRODUCT_ARCHIVED,
+                            actorId, LocalDateTime.now());
+                    if (updated != 1) {
+                        throw HardwareApiException.staleVersion();
+                    }
+                    return toProductVO(mapper.selectProductById(productId));
+                });
     }
 
     public List<HardwareVersionVO> listVersions(Long projectId, Long productId) {
@@ -177,37 +193,40 @@ public class HardwareService {
     }
 
     @Transactional
-    public HardwareVersionVO createVersion(Long projectId, Long productId,
-                                           HardwareVersionCreateDTO request) {
-        Long actorId = requiredUserId();
+    public Map<String, Object> createVersion(Long projectId, Long productId,
+                                             HardwareVersionCreateDTO request,
+                                             String idempotencyKey) {
         requireManageContext(projectId);
-        HardwareProductRecord product = mapper.selectProductForUpdate(productId);
-        if (product == null || !projectId.equals(product.getProjectId())) {
-            throw HardwareApiException.notFound();
-        }
-        if (HardwareStateMachine.PRODUCT_ARCHIVED.equals(product.getStatus())) {
-            throw HardwareApiException.immutable();
-        }
+        return support.idempotent("HW_CREATE_VERSION", idempotencyKey, request, () -> {
+            Long actorId = requiredUserId();
+            HardwareProductRecord product = mapper.selectProductForUpdate(productId);
+            if (product == null || !projectId.equals(product.getProjectId())) {
+                throw HardwareApiException.notFound();
+            }
+            if (HardwareStateMachine.PRODUCT_ARCHIVED.equals(product.getStatus())) {
+                throw HardwareApiException.immutable();
+            }
 
-        LocalDateTime now = LocalDateTime.now();
-        HardwareVersionRecord version = new HardwareVersionRecord();
-        version.setProductId(productId);
-        version.setVersionNo(request.getVersionNo().trim());
-        version.setNormalizedVersionNo(normalizeCode(request.getVersionNo()));
-        version.setCodename(trimToNull(request.getCodename()));
-        version.setStatus(HardwareStateMachine.VERSION_DRAFT);
-        version.setVersion(0L);
-        version.setCreatedBy(actorId);
-        version.setUpdatedBy(actorId);
-        version.setCreateTime(now);
-        version.setUpdateTime(now);
+            LocalDateTime now = LocalDateTime.now();
+            HardwareVersionRecord version = new HardwareVersionRecord();
+            version.setProductId(productId);
+            version.setVersionNo(request.getVersionNo().trim());
+            version.setNormalizedVersionNo(normalizeCode(request.getVersionNo()));
+            version.setCodename(trimToNull(request.getCodename()));
+            version.setStatus(HardwareStateMachine.VERSION_DRAFT);
+            version.setVersion(0L);
+            version.setCreatedBy(actorId);
+            version.setUpdatedBy(actorId);
+            version.setCreateTime(now);
+            version.setUpdateTime(now);
 
-        try {
-            mapper.insertVersion(version);
-        } catch (DuplicateKeyException exception) {
-            throw HardwareApiException.duplicate();
-        }
-        return toVersionVO(version);
+            try {
+                mapper.insertVersion(version);
+            } catch (DuplicateKeyException exception) {
+                throw HardwareApiException.duplicate();
+            }
+            return toVersionVO(version);
+        });
     }
 
     public HardwareVersionVO getVersion(Long projectId, Long productId, Long versionId) {
@@ -221,39 +240,51 @@ public class HardwareService {
     }
 
     @Transactional
-    public HardwareVersionVO publishVersion(Long projectId, Long productId, Long versionId) {
-        Long actorId = requiredUserId();
+    public Map<String, Object> publishVersion(Long projectId, Long productId, Long versionId,
+                                              String idempotencyKey, String ifMatch) {
         requirePrivilegedContext(projectId);
-        HardwareVersionRecord version = lockVersionInProject(projectId, productId, versionId);
-        if (!HardwareStateMachine.VERSION_DRAFT.equals(version.getStatus())) {
-            throw HardwareApiException.immutable();
-        }
-        int updated = mapper.updateVersionStatus(
-                versionId, version.getVersion(),
-                HardwareStateMachine.VERSION_DRAFT, HardwareStateMachine.VERSION_PUBLISHED,
-                actorId, LocalDateTime.now());
-        if (updated != 1) {
-            throw HardwareApiException.staleVersion();
-        }
-        return toVersionVO(mapper.selectVersionById(versionId));
+        return support.idempotent("HW_PUBLISH_VERSION", idempotencyKey,
+                Map.of("versionId", versionId), () -> {
+                    Long actorId = requiredUserId();
+                    HardwareVersionRecord version =
+                            lockVersionInProject(projectId, productId, versionId);
+                    support.requireIfMatch(ifMatch, version.getVersion());
+                    if (!HardwareStateMachine.VERSION_DRAFT.equals(version.getStatus())) {
+                        throw HardwareApiException.immutable();
+                    }
+                    int updated = mapper.updateVersionStatus(
+                            versionId, version.getVersion(),
+                            HardwareStateMachine.VERSION_DRAFT, HardwareStateMachine.VERSION_PUBLISHED,
+                            actorId, LocalDateTime.now());
+                    if (updated != 1) {
+                        throw HardwareApiException.staleVersion();
+                    }
+                    return toVersionVO(mapper.selectVersionById(versionId));
+                });
     }
 
     @Transactional
-    public HardwareVersionVO deprecateVersion(Long projectId, Long productId, Long versionId) {
-        Long actorId = requiredUserId();
+    public Map<String, Object> deprecateVersion(Long projectId, Long productId, Long versionId,
+                                                String idempotencyKey, String ifMatch) {
         requirePrivilegedContext(projectId);
-        HardwareVersionRecord version = lockVersionInProject(projectId, productId, versionId);
-        if (!HardwareStateMachine.VERSION_PUBLISHED.equals(version.getStatus())) {
-            throw HardwareApiException.immutable();
-        }
-        int updated = mapper.updateVersionStatus(
-                versionId, version.getVersion(),
-                HardwareStateMachine.VERSION_PUBLISHED, HardwareStateMachine.VERSION_DEPRECATED,
-                actorId, LocalDateTime.now());
-        if (updated != 1) {
-            throw HardwareApiException.staleVersion();
-        }
-        return toVersionVO(mapper.selectVersionById(versionId));
+        return support.idempotent("HW_DEPRECATE_VERSION", idempotencyKey,
+                Map.of("versionId", versionId), () -> {
+                    Long actorId = requiredUserId();
+                    HardwareVersionRecord version =
+                            lockVersionInProject(projectId, productId, versionId);
+                    support.requireIfMatch(ifMatch, version.getVersion());
+                    if (!HardwareStateMachine.VERSION_PUBLISHED.equals(version.getStatus())) {
+                        throw HardwareApiException.immutable();
+                    }
+                    int updated = mapper.updateVersionStatus(
+                            versionId, version.getVersion(),
+                            HardwareStateMachine.VERSION_PUBLISHED, HardwareStateMachine.VERSION_DEPRECATED,
+                            actorId, LocalDateTime.now());
+                    if (updated != 1) {
+                        throw HardwareApiException.staleVersion();
+                    }
+                    return toVersionVO(mapper.selectVersionById(versionId));
+                });
     }
 
     public List<HardwareLinkVO> listLinks(Long projectId) {
@@ -262,99 +293,118 @@ public class HardwareService {
     }
 
     @Transactional
-    public HardwareLinkVO createLink(Long projectId, HardwareLinkCreateDTO request) {
-        Long actorId = requiredUserId();
+    public Map<String, Object> createLink(Long projectId, HardwareLinkCreateDTO request,
+                                          String idempotencyKey) {
         requirePrivilegedContext(projectId);
-        HardwareVersionRecord version = mapper.selectVersionForUpdate(request.getHardwareVersionId());
-        if (version == null) {
-            throw HardwareApiException.versionUnavailable();
-        }
-        HardwareProductRecord product = mapper.selectProductById(version.getProductId());
-        if (product == null || !projectId.equals(product.getProjectId())) {
-            throw HardwareApiException.notFound();
-        }
-        if (!HardwareStateMachine.VERSION_PUBLISHED.equals(version.getStatus())) {
-            throw HardwareApiException.versionUnavailable();
-        }
+        return support.idempotent("HW_CREATE_LINK", idempotencyKey, request, () -> {
+            Long actorId = requiredUserId();
+            HardwareVersionRecord version =
+                    mapper.selectVersionForUpdate(request.getHardwareVersionId());
+            if (version == null) {
+                throw HardwareApiException.versionUnavailable();
+            }
+            HardwareProductRecord product = mapper.selectProductById(version.getProductId());
+            if (product == null || !projectId.equals(product.getProjectId())) {
+                throw HardwareApiException.notFound();
+            }
+            if (!HardwareStateMachine.VERSION_PUBLISHED.equals(version.getStatus())) {
+                throw HardwareApiException.versionUnavailable();
+            }
 
-        HardwareProjectVersionRecord link = new HardwareProjectVersionRecord();
-        link.setProjectId(projectId);
-        link.setHardwareVersionId(request.getHardwareVersionId());
-        link.setCreatedBy(actorId);
-        link.setCreateTime(LocalDateTime.now());
-        try {
-            mapper.insertLink(link);
-        } catch (DuplicateKeyException exception) {
-            throw HardwareApiException.duplicate();
-        }
-        return toLinkVO(link, version);
-    }
-
-    @Transactional
-    public HardwareProductVO uploadProductImage(Long projectId, Long productId, MultipartFile file) {
-        Long actorId = requiredUserId();
-        requireManageContext(projectId);
-        HardwareProductRecord product = mapper.selectProductForUpdate(productId);
-        if (product == null || !projectId.equals(product.getProjectId())) {
-            throw HardwareApiException.notFound();
-        }
-        if (HardwareStateMachine.PRODUCT_ARCHIVED.equals(product.getStatus())) {
-            throw HardwareApiException.immutable();
-        }
-        long readyCount = mediaMapper.countReadyImages(productId);
-        if (readyCount >= 5) {
-            throw HardwareApiException.mediaLimitExceeded();
-        }
-
-        PreparedMedia prepared = prepareImage(file);
-        boolean retained = false;
-        try {
-            MediaObjectRecord media = newMedia("HARDWARE_PRODUCT", productId,
-                    readyCount == 0 ? "PRIMARY" : "GALLERY", (int) readyCount, null, prepared);
+            HardwareProjectVersionRecord link = new HardwareProjectVersionRecord();
+            link.setProjectId(projectId);
+            link.setHardwareVersionId(request.getHardwareVersionId());
+            link.setCreatedBy(actorId);
+            link.setCreateTime(LocalDateTime.now());
             try {
-                mediaMapper.insertMedia(media);
+                mapper.insertLink(link);
             } catch (DuplicateKeyException exception) {
                 throw HardwareApiException.duplicate();
             }
-            touchProduct(productId, product.getVersion(), actorId);
-            retained = true;
-            return toProductVO(mapper.selectProductById(productId));
-        } finally {
-            if (!retained) {
-                storage.rollbackNewObject(prepared.committed());
-            }
-        }
+            return toLinkVO(link, version);
+        });
     }
 
     @Transactional
-    public HardwareProductVO deleteProductImage(Long projectId, Long productId, Long mediaId) {
-        Long actorId = requiredUserId();
+    public Map<String, Object> uploadProductImage(Long projectId, Long productId,
+                                                  MultipartFile file, String idempotencyKey,
+                                                  String ifMatch) {
         requireManageContext(projectId);
-        HardwareProductRecord product = mapper.selectProductForUpdate(productId);
-        if (product == null || !projectId.equals(product.getProjectId())) {
-            throw HardwareApiException.notFound();
-        }
-        if (HardwareStateMachine.PRODUCT_ARCHIVED.equals(product.getStatus())) {
-            throw HardwareApiException.immutable();
-        }
-
-        MediaObjectRecord target = mediaMapper.selectReadyMediaForUpdate(mediaId);
-        if (target == null || !"HARDWARE_PRODUCT".equals(target.getOwnerType())
-                || !productId.equals(target.getOwnerId())) {
-            throw HardwareApiException.mediaNotFound();
-        }
-        if (mediaMapper.markDeleted(mediaId, target.getVersion(), actorId,
-                LocalDateTime.now()) != 1) {
-            throw HardwareApiException.staleVersion();
-        }
-        if ("PRIMARY".equals(target.getRole())) {
-            MediaObjectRecord next = mediaMapper.selectFirstReadyImageForUpdate(productId);
-            if (next != null && mediaMapper.promotePrimary(next.getId(), next.getVersion()) != 1) {
-                throw HardwareApiException.staleVersion();
+        byte[] bytes = readBytes(file);
+        Map<String, Object> digestRequest = Map.of(
+                "filename", file.getOriginalFilename(),
+                "sha256", support.sha256(bytes));
+        return support.idempotent("HW_UPLOAD_IMAGE", idempotencyKey, digestRequest, () -> {
+            Long actorId = requiredUserId();
+            HardwareProductRecord product = mapper.selectProductForUpdate(productId);
+            if (product == null || !projectId.equals(product.getProjectId())) {
+                throw HardwareApiException.notFound();
             }
-        }
-        touchProduct(productId, product.getVersion(), actorId);
-        return toProductVO(mapper.selectProductById(productId));
+            if (HardwareStateMachine.PRODUCT_ARCHIVED.equals(product.getStatus())) {
+                throw HardwareApiException.immutable();
+            }
+            support.requireIfMatch(ifMatch, product.getVersion());
+            long readyCount = mediaMapper.countReadyImages(productId);
+            if (readyCount >= 5) {
+                throw HardwareApiException.mediaLimitExceeded();
+            }
+
+            PreparedMedia prepared = prepareImage(file);
+            boolean retained = false;
+            try {
+                MediaObjectRecord media = newMedia("HARDWARE_PRODUCT", productId,
+                        readyCount == 0 ? "PRIMARY" : "GALLERY", (int) readyCount, null, prepared);
+                try {
+                    mediaMapper.insertMedia(media);
+                } catch (DuplicateKeyException exception) {
+                    throw HardwareApiException.duplicate();
+                }
+                touchProduct(productId, product.getVersion(), actorId);
+                retained = true;
+                return toProductVO(mapper.selectProductById(productId));
+            } finally {
+                if (!retained) {
+                    storage.rollbackNewObject(prepared.committed());
+                }
+            }
+        });
+    }
+
+    @Transactional
+    public Map<String, Object> deleteProductImage(Long projectId, Long productId, Long mediaId,
+                                                  String idempotencyKey, String ifMatch) {
+        requireManageContext(projectId);
+        return support.idempotent("HW_DELETE_IMAGE", idempotencyKey,
+                Map.of("mediaId", mediaId), () -> {
+                    Long actorId = requiredUserId();
+                    HardwareProductRecord product = mapper.selectProductForUpdate(productId);
+                    if (product == null || !projectId.equals(product.getProjectId())) {
+                        throw HardwareApiException.notFound();
+                    }
+                    if (HardwareStateMachine.PRODUCT_ARCHIVED.equals(product.getStatus())) {
+                        throw HardwareApiException.immutable();
+                    }
+                    support.requireIfMatch(ifMatch, product.getVersion());
+
+                    MediaObjectRecord target = mediaMapper.selectReadyMediaForUpdate(mediaId);
+                    if (target == null || !"HARDWARE_PRODUCT".equals(target.getOwnerType())
+                            || !productId.equals(target.getOwnerId())) {
+                        throw HardwareApiException.mediaNotFound();
+                    }
+                    if (mediaMapper.markDeleted(mediaId, target.getVersion(), actorId,
+                            LocalDateTime.now()) != 1) {
+                        throw HardwareApiException.staleVersion();
+                    }
+                    if ("PRIMARY".equals(target.getRole())) {
+                        MediaObjectRecord next = mediaMapper.selectFirstReadyImageForUpdate(productId);
+                        if (next != null
+                                && mediaMapper.promotePrimary(next.getId(), next.getVersion()) != 1) {
+                            throw HardwareApiException.staleVersion();
+                        }
+                    }
+                    touchProduct(productId, product.getVersion(), actorId);
+                    return toProductVO(mapper.selectProductById(productId));
+                });
     }
 
     public HardwareContent getProductImageContent(Long projectId, Long productId, Long mediaId) {
@@ -372,60 +422,75 @@ public class HardwareService {
     }
 
     @Transactional
-    public HardwareVersionVO uploadVersionAttachment(Long projectId, Long productId, Long versionId,
-                                                     MultipartFile file, String kind) {
-        Long actorId = requiredUserId();
+    public Map<String, Object> uploadVersionAttachment(Long projectId, Long productId, Long versionId,
+                                                       MultipartFile file, String kind,
+                                                       String idempotencyKey, String ifMatch) {
         requireManageContext(projectId);
-        HardwareVersionRecord version = lockVersionInProject(projectId, productId, versionId);
-        if (!HardwareStateMachine.VERSION_DRAFT.equals(version.getStatus())) {
-            throw HardwareApiException.immutable();
-        }
         String normalizedKind = trimToNull(kind);
         if (normalizedKind == null || !ATTACHMENT_KINDS.containsKey(normalizedKind)) {
             throw HardwareApiException.invalidParameter("版本附件 kind 非法");
         }
+        byte[] bytes = readBytes(file);
+        Map<String, Object> digestRequest = Map.of(
+                "kind", normalizedKind,
+                "filename", file.getOriginalFilename(),
+                "sha256", support.sha256(bytes));
+        return support.idempotent("HW_UPLOAD_ATTACHMENT", idempotencyKey, digestRequest, () -> {
+            Long actorId = requiredUserId();
+            HardwareVersionRecord version = lockVersionInProject(projectId, productId, versionId);
+            support.requireIfMatch(ifMatch, version.getVersion());
+            if (!HardwareStateMachine.VERSION_DRAFT.equals(version.getStatus())) {
+                throw HardwareApiException.immutable();
+            }
 
-        PreparedMedia prepared = "IMAGE".equals(normalizedKind)
-                ? prepareImage(file) : prepareAttachment(file, normalizedKind);
-        boolean retained = false;
-        try {
-            MediaObjectRecord media = newMedia("HARDWARE_VERSION", versionId,
-                    "GALLERY", 0, normalizedKind, prepared);
+            PreparedMedia prepared = "IMAGE".equals(normalizedKind)
+                    ? prepareImage(file) : prepareAttachment(file, normalizedKind);
+            boolean retained = false;
             try {
-                mediaMapper.insertMedia(media);
-            } catch (DuplicateKeyException exception) {
-                throw HardwareApiException.duplicate();
+                MediaObjectRecord media = newMedia("HARDWARE_VERSION", versionId,
+                        "GALLERY", 0, normalizedKind, prepared);
+                try {
+                    mediaMapper.insertMedia(media);
+                } catch (DuplicateKeyException exception) {
+                    throw HardwareApiException.duplicate();
+                }
+                touchVersion(versionId, version.getVersion(), actorId);
+                retained = true;
+                return toVersionVO(mapper.selectVersionById(versionId));
+            } finally {
+                if (!retained) {
+                    storage.rollbackNewObject(prepared.committed());
+                }
             }
-            touchVersion(versionId, version.getVersion(), actorId);
-            retained = true;
-            return toVersionVO(mapper.selectVersionById(versionId));
-        } finally {
-            if (!retained) {
-                storage.rollbackNewObject(prepared.committed());
-            }
-        }
+        });
     }
 
     @Transactional
-    public HardwareVersionVO deleteVersionAttachment(Long projectId, Long productId, Long versionId,
-                                                     Long mediaId) {
-        Long actorId = requiredUserId();
+    public Map<String, Object> deleteVersionAttachment(Long projectId, Long productId, Long versionId,
+                                                       Long mediaId, String idempotencyKey,
+                                                       String ifMatch) {
         requireManageContext(projectId);
-        HardwareVersionRecord version = lockVersionInProject(projectId, productId, versionId);
-        if (!HardwareStateMachine.VERSION_DRAFT.equals(version.getStatus())) {
-            throw HardwareApiException.immutable();
-        }
-        MediaObjectRecord target = mediaMapper.selectReadyMediaForUpdate(mediaId);
-        if (target == null || !"HARDWARE_VERSION".equals(target.getOwnerType())
-                || !versionId.equals(target.getOwnerId())) {
-            throw HardwareApiException.mediaNotFound();
-        }
-        if (mediaMapper.markDeleted(mediaId, target.getVersion(), actorId,
-                LocalDateTime.now()) != 1) {
-            throw HardwareApiException.staleVersion();
-        }
-        touchVersion(versionId, version.getVersion(), actorId);
-        return toVersionVO(mapper.selectVersionById(versionId));
+        return support.idempotent("HW_DELETE_ATTACHMENT", idempotencyKey,
+                Map.of("mediaId", mediaId), () -> {
+                    Long actorId = requiredUserId();
+                    HardwareVersionRecord version =
+                            lockVersionInProject(projectId, productId, versionId);
+                    support.requireIfMatch(ifMatch, version.getVersion());
+                    if (!HardwareStateMachine.VERSION_DRAFT.equals(version.getStatus())) {
+                        throw HardwareApiException.immutable();
+                    }
+                    MediaObjectRecord target = mediaMapper.selectReadyMediaForUpdate(mediaId);
+                    if (target == null || !"HARDWARE_VERSION".equals(target.getOwnerType())
+                            || !versionId.equals(target.getOwnerId())) {
+                        throw HardwareApiException.mediaNotFound();
+                    }
+                    if (mediaMapper.markDeleted(mediaId, target.getVersion(), actorId,
+                            LocalDateTime.now()) != 1) {
+                        throw HardwareApiException.staleVersion();
+                    }
+                    touchVersion(versionId, version.getVersion(), actorId);
+                    return toVersionVO(mapper.selectVersionById(versionId));
+                });
     }
 
     public HardwareAttachmentContent getVersionAttachmentContent(Long projectId, Long productId,
@@ -498,6 +563,17 @@ public class HardwareService {
             return new PreparedMedia(file.getOriginalFilename().trim(), committed);
         } catch (MediaStorageException exception) {
             throw mapStorageException(exception);
+        } catch (IOException exception) {
+            throw HardwareApiException.mediaStorageFailed();
+        }
+    }
+
+    private byte[] readBytes(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw HardwareApiException.mediaTypeUnsupported();
+        }
+        try {
+            return file.getBytes();
         } catch (IOException exception) {
             throw HardwareApiException.mediaStorageFailed();
         }

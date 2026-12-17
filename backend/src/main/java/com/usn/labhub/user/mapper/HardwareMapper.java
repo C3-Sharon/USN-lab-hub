@@ -4,6 +4,7 @@ import com.usn.labhub.user.domain.entity.hardware.HardwareProductRecord;
 import com.usn.labhub.user.domain.entity.hardware.HardwareProjectContext;
 import com.usn.labhub.user.domain.entity.hardware.HardwareProjectVersionRecord;
 import com.usn.labhub.user.domain.entity.hardware.HardwareVersionRecord;
+import com.usn.labhub.user.domain.entity.experiment.IdempotencyRow;
 import com.usn.labhub.user.domain.vo.hardware.HardwareLinkVO;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -67,4 +68,15 @@ public interface HardwareMapper {
     int insertLink(HardwareProjectVersionRecord link);
 
     List<HardwareLinkVO> selectLinksByProject(@Param("projectId") Long projectId);
+
+    int claimIdempotency(@Param("actorId") Long actorId, @Param("operation") String operation,
+                         @Param("key") String key, @Param("digest") String digest,
+                         @Param("now") LocalDateTime now);
+
+    IdempotencyRow selectIdempotency(@Param("actorId") Long actorId,
+                                     @Param("operation") String operation, @Param("key") String key);
+
+    int completeIdempotency(@Param("actorId") Long actorId, @Param("operation") String operation,
+                            @Param("key") String key, @Param("responseJson") String responseJson,
+                            @Param("now") LocalDateTime now);
 }
