@@ -140,7 +140,7 @@
 | `result` | string | 否 | 结果，最多 5000 字符 |
 | `anomaly` | string | 否 | 异常，最多 5000 字符 |
 | `conclusion` | string | 否 | 结论，最多 5000 字符 |
-| `hardwareVersionRef` | string | 否 | W43 先保存受控文本/编号，W49 可空外键 hardwareVersionId 与旧文本兼容提案见 [硬件契约 §4](HARDWARE_PRODUCT_VERSION_API.md)（REVIEW，生效前维持原行为） |
+| `hardwareVersionRef` | string | 否 | W43 先保存受控文本/编号，W49 可空外键 hardwareVersionId 与旧文本兼容规则见 [硬件契约 §4](HARDWARE_PRODUCT_VERSION_API.md)（FROZEN，合入 dev 生效） |
 | `deviceInstanceRef` | string | 否 | W43 先保存受控文本/编号，正式设备外键第 16 周补充 |
 | `firmwareVersion` | string | 否 | 最多 100 字符 |
 | `bomVersionRef` | string | 否 | 最多 100 字符 |

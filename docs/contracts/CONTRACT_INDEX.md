@@ -24,7 +24,7 @@
 | 元器件目录与通用媒体 API V1.0.6 | `docs/contracts/COMPONENT_CATALOG_MEDIA_API.md` | FROZEN | 第 8 周元器件分类、制造商、型号、不可变规格快照、外部候选人工确认、可选图片、确定性占位与供应商中立媒体边界；替换、主图、排序与重复媒体语义于 2026-10-31 完成冻结 |
 | 采购、分批到货与库存增加 API V1 | `docs/contracts/PROCUREMENT_INVENTORY_API.md` | FROZEN | 第 9 周采购单/明细、条件审批、下单、分批到货、库存批次、库存增加流水和采购附件；PR #59/#61/#60 已合入，功能与真实联调通过，固定视口截图证据待补 |
 | 库存领用、预占与受控库存流水 API V1 | `docs/contracts/INVENTORY_ISSUANCE_API.md` | FROZEN | 第 10 周领用申请、条件审批、库存预占、发放扣减、释放、退回、损耗/报废与并发一致性；D1-D12 和前后端可实现性于 2026-11-19 确认，产品 PR 合入后生效 ；W49 D11 语义冻结，W50 实现盘点写入 |
-| 硬件产品与版本 V1 | `docs/contracts/HARDWARE_PRODUCT_VERSION_API.md` | REVIEW | W49 项目关联、版本附件和实验修订外键，待前后端确认 |
+| 硬件产品与版本 V1 | `docs/contracts/HARDWARE_PRODUCT_VERSION_API.md` | FROZEN | W49 项目关联、版本附件和实验修订外键，2026-12-17 负责人代表前后端确认 |
 | 实验室资产借用与维护 API V1 | `docs/contracts/ASSET_LOAN_MAINTENANCE_API.md` | FROZEN | 第 11 周独立资产编号、分类、借还、维护、媒体、权限、并发与审计；D1-D10 与两项 V15 专项已于 2026-11-30 由负责人确认，PR #65 合入 `dev`；W46 专项门已恢复 VERIFIED，后端/前端进入实现 |
 | 首轮 IoT API | `docs/agent-guides/04_API_CONTRACT.md` | ACTIVE_LEGACY | PM-001 latest/history/告警/指令等基线 |
 | 首轮 MQTT | `docs/agent-guides/05_MQTT_CONTRACT.md` | ACTIVE_LEGACY | PM-001 telemetry/command/ack |
