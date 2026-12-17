@@ -1,9 +1,9 @@
 package com.usn.labhub.user.domain.vo.hardware;
 
+import com.usn.labhub.user.domain.vo.component.MediaObjectVO;
 import lombok.Data;
 
 import java.util.List;
-import java.util.Map;
 
 @Data
 public class HardwareProductVO {
@@ -17,5 +17,5 @@ public class HardwareProductVO {
     private String summary;
     private String status;
     private Long version;
-    private List<Map<String, Object>> images = List.of();
+    private List<MediaObjectVO> images = List.of();
 }

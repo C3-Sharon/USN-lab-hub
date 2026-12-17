@@ -59,6 +59,11 @@ public interface HardwareMapper {
                             @Param("actorId") Long actorId,
                             @Param("now") LocalDateTime now);
 
+    int touchVersion(@Param("id") Long id,
+                     @Param("version") Long version,
+                     @Param("actorId") Long actorId,
+                     @Param("now") LocalDateTime now);
+
     int insertLink(HardwareProjectVersionRecord link);
 
     List<HardwareLinkVO> selectLinksByProject(@Param("projectId") Long projectId);

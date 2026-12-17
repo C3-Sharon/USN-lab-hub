@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -16,7 +17,16 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 
+import javax.imageio.ImageIO;
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
@@ -35,7 +45,8 @@ import static org.mockito.Mockito.when;
                 "spring.datasource.password=",
                 "spring.flyway.enabled=true",
                 "usnhub.iot.mqtt.enabled=false",
-                "usnhub.iot.operations.timeout-enabled=false"
+                "usnhub.iot.operations.timeout-enabled=false",
+                "usnhub.media.storage-root=target/test-media-w49"
         }
 )
 class HardwareProductVersionApiIntegrationTest {
@@ -58,6 +69,8 @@ class HardwareProductVersionApiIntegrationTest {
         attendance.setSemesterHours(0.0);
         when(attendanceService.getOverview(anyLong())).thenReturn(attendance);
 
+        jdbc.update("DELETE FROM lab_media_object "
+                + "WHERE owner_type IN ('HARDWARE_PRODUCT', 'HARDWARE_VERSION')");
         jdbc.update("DELETE FROM lab_project_hardware_version");
         jdbc.update("DELETE FROM lab_hardware_version");
         jdbc.update("DELETE FROM lab_hardware_product");
@@ -182,6 +195,77 @@ class HardwareProductVersionApiIntegrationTest {
         assertEquals(1, products.size());
     }
 
+    @Test
+    void productImageUploadAndDeletePromotePrimary() throws IOException {
+        String admin = token(login("admin", "admin123"));
+        Long projectId = createProject(admin);
+        Long productId = createProduct(admin, projectId, "CTRL-IMG");
+
+        Map<String, Object> first = data(uploadImage(
+                "/api/projects/" + projectId + "/hardware-products/" + productId + "/images",
+                admin, "one.png", pngBytes(1)));
+        List<Map<String, Object>> firstImages = (List<Map<String, Object>>) first.get("images");
+        assertEquals(1, firstImages.size());
+        assertEquals("PRIMARY", firstImages.get(0).get("role"));
+        Long firstMediaId = ((Number) firstImages.get(0).get("mediaId")).longValue();
+
+        Map<String, Object> second = data(uploadImage(
+                "/api/projects/" + projectId + "/hardware-products/" + productId + "/images",
+                admin, "two.png", pngBytes(2)));
+        List<Map<String, Object>> secondImages = (List<Map<String, Object>>) second.get("images");
+        assertEquals(2, secondImages.size());
+        assertEquals("PRIMARY", secondImages.get(0).get("role"));
+        assertEquals("GALLERY", secondImages.get(1).get("role"));
+
+        ResponseEntity<byte[]> content = getBytes(
+                "/api/projects/" + projectId + "/hardware-products/" + productId
+                        + "/images/" + firstMediaId, admin);
+        assertEquals(HttpStatus.OK, content.getStatusCode());
+
+        Map<String, Object> afterDelete = data(delete(
+                "/api/projects/" + projectId + "/hardware-products/" + productId
+                        + "/images/" + firstMediaId, admin));
+        List<Map<String, Object>> remaining =
+                (List<Map<String, Object>>) afterDelete.get("images");
+        assertEquals(1, remaining.size());
+        assertEquals("PRIMARY", remaining.get(0).get("role"));
+    }
+
+    @Test
+    void versionAttachmentUploadDownloadAndFreezeAfterPublish() throws IOException {
+        String admin = token(login("admin", "admin123"));
+        Long projectId = createProject(admin);
+        Long productId = createProduct(admin, projectId, "CTRL-ATT");
+        Long versionId = createVersion(admin, projectId, productId, "V1.0");
+
+        Map<String, Object> uploaded = data(uploadAttachment(
+                "/api/projects/" + projectId + "/hardware-products/" + productId
+                        + "/versions/" + versionId + "/attachments",
+                admin, "board.pdf", "application/pdf", "PCB"));
+        List<Map<String, Object>> attachments =
+                (List<Map<String, Object>>) uploaded.get("attachments");
+        assertEquals(1, attachments.size());
+        assertEquals("PCB", attachments.get(0).get("kind"));
+        Long mediaId = ((Number) attachments.get(0).get("mediaId")).longValue();
+
+        ResponseEntity<byte[]> download = getBytes(
+                "/api/projects/" + projectId + "/hardware-products/" + productId
+                        + "/versions/" + versionId + "/attachments/" + mediaId, admin);
+        assertEquals(HttpStatus.OK, download.getStatusCode());
+
+        data(post("/api/projects/" + projectId + "/hardware-products/" + productId
+                + "/versions/" + versionId + "/publish", admin, Map.of()));
+        assertReason(delete(
+                "/api/projects/" + projectId + "/hardware-products/" + productId
+                        + "/versions/" + versionId + "/attachments/" + mediaId, admin),
+                HttpStatus.CONFLICT, "IMMUTABLE");
+        assertReason(uploadAttachment(
+                "/api/projects/" + projectId + "/hardware-products/" + productId
+                        + "/versions/" + versionId + "/attachments",
+                admin, "new.pdf", "application/pdf", "PCB"),
+                HttpStatus.CONFLICT, "IMMUTABLE");
+    }
+
     private Long createProject(String token) {
         Map<String, Object> created = data(post("/api/projects", token,
                 Map.of("code", "HW-" + System.nanoTime(), "name", "硬件项目")));
@@ -231,6 +315,55 @@ class HardwareProductVersionApiIntegrationTest {
 
     private ResponseEntity<Map> post(String path, String token, Map<String, Object> body) {
         return rest.exchange(path, HttpMethod.POST, authorized(token, body), Map.class);
+    }
+
+    private ResponseEntity<Map> delete(String path, String token) {
+        return rest.exchange(path, HttpMethod.DELETE, authorized(token), Map.class);
+    }
+
+    private ResponseEntity<Map> uploadImage(String path, String token,
+                                            String filename, byte[] bytes) {
+        return upload(path, token, filename, bytes, "image/png");
+    }
+
+    private ResponseEntity<Map> uploadAttachment(String path, String token, String filename,
+                                                 String contentType, String kind) {
+        return upload(path + "?kind=" + kind, token, filename,
+                "fake attachment".getBytes(StandardCharsets.UTF_8), contentType);
+    }
+
+    private ResponseEntity<Map> upload(String path, String token, String filename,
+                                       byte[] bytes, String contentType) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+        MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+        ByteArrayResource resource = new ByteArrayResource(bytes) {
+            @Override
+            public String getFilename() {
+                return filename;
+            }
+        };
+        HttpHeaders fileHeaders = new HttpHeaders();
+        fileHeaders.setContentType(MediaType.parseMediaType(contentType));
+        body.add("file", new HttpEntity<>(resource, fileHeaders));
+        return rest.exchange(path, HttpMethod.POST,
+                new HttpEntity<>(body, headers), Map.class);
+    }
+
+    private ResponseEntity<byte[]> getBytes(String path, String token) {
+        return rest.exchange(path, HttpMethod.GET, authorized(token), byte[].class);
+    }
+
+    private byte[] pngBytes(int seed) throws IOException {
+        BufferedImage image = new BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = image.createGraphics();
+        graphics.setColor(new Color(seed % 255, (seed * 3) % 255, (seed * 7) % 255));
+        graphics.fillRect(0, 0, 8, 8);
+        graphics.dispose();
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", output);
+        return output.toByteArray();
     }
 
     private void assertReason(ResponseEntity<Map> response, HttpStatus status, String reason) {

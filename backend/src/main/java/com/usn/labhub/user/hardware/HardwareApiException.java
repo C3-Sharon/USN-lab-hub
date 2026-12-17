@@ -60,4 +60,24 @@ public class HardwareApiException extends RuntimeException {
         return new HardwareApiException(HttpStatus.CONFLICT, "KEY_REUSED",
                 "幂等键已用于不同请求");
     }
+
+    public static HardwareApiException mediaNotFound() {
+        return new HardwareApiException(HttpStatus.NOT_FOUND, "MEDIA_NOT_FOUND",
+                "媒体不存在或不可见");
+    }
+
+    public static HardwareApiException mediaLimitExceeded() {
+        return new HardwareApiException(HttpStatus.PAYLOAD_TOO_LARGE, "MEDIA_LIMIT_EXCEEDED",
+                "媒体数量或大小超限");
+    }
+
+    public static HardwareApiException mediaTypeUnsupported() {
+        return new HardwareApiException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "MEDIA_TYPE_UNSUPPORTED",
+                "媒体类型不支持");
+    }
+
+    public static HardwareApiException mediaStorageFailed() {
+        return new HardwareApiException(HttpStatus.SERVICE_UNAVAILABLE, "MEDIA_STORAGE_FAILED",
+                "媒体存储或校验失败");
+    }
 }

@@ -12,15 +12,22 @@ import com.usn.labhub.user.service.HardwareService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
@@ -127,5 +134,72 @@ public class HardwareController {
             @Valid @RequestBody HardwareLinkCreateDTO request) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(Result.success(service.createLink(projectId, request)));
+    }
+
+    @PostMapping(value = "/hardware-products/{productId}/images",
+            consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "上传产品图片")
+    public Result<HardwareProductVO> uploadImage(@PathVariable Long projectId,
+                                                 @PathVariable Long productId,
+                                                 @RequestPart("file") MultipartFile file) {
+        return Result.success(service.uploadProductImage(projectId, productId, file));
+    }
+
+    @DeleteMapping("/hardware-products/{productId}/images/{mediaId}")
+    @Operation(summary = "删除产品图片")
+    public Result<HardwareProductVO> deleteImage(@PathVariable Long projectId,
+                                                 @PathVariable Long productId,
+                                                 @PathVariable Long mediaId) {
+        return Result.success(service.deleteProductImage(projectId, productId, mediaId));
+    }
+
+    @GetMapping("/hardware-products/{productId}/images/{mediaId}")
+    @Operation(summary = "读取产品图片")
+    public ResponseEntity<InputStreamResource> imageContent(@PathVariable Long projectId,
+                                                            @PathVariable Long productId,
+                                                            @PathVariable Long mediaId) {
+        HardwareService.HardwareContent content =
+                service.getProductImageContent(projectId, productId, mediaId);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(content.contentType()))
+                .body(new InputStreamResource(content.input()));
+    }
+
+    @PostMapping(value = "/hardware-products/{productId}/versions/{versionId}/attachments",
+            consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "上传版本附件")
+    public Result<HardwareVersionVO> uploadAttachment(@PathVariable Long projectId,
+                                                      @PathVariable Long productId,
+                                                      @PathVariable Long versionId,
+                                                      @RequestPart("file") MultipartFile file,
+                                                      @RequestParam String kind) {
+        return Result.success(service.uploadVersionAttachment(
+                projectId, productId, versionId, file, kind));
+    }
+
+    @DeleteMapping("/hardware-products/{productId}/versions/{versionId}/attachments/{mediaId}")
+    @Operation(summary = "删除版本附件")
+    public Result<HardwareVersionVO> deleteAttachment(@PathVariable Long projectId,
+                                                      @PathVariable Long productId,
+                                                      @PathVariable Long versionId,
+                                                      @PathVariable Long mediaId) {
+        return Result.success(service.deleteVersionAttachment(
+                projectId, productId, versionId, mediaId));
+    }
+
+    @GetMapping("/hardware-products/{productId}/versions/{versionId}/attachments/{mediaId}")
+    @Operation(summary = "下载版本附件")
+    public ResponseEntity<InputStreamResource> attachmentContent(
+            @PathVariable Long projectId,
+            @PathVariable Long productId,
+            @PathVariable Long versionId,
+            @PathVariable Long mediaId) {
+        HardwareService.HardwareAttachmentContent content =
+                service.getVersionAttachmentContent(projectId, productId, versionId, mediaId);
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                .header("Content-Disposition",
+                        ContentDisposition.attachment().filename(content.fileName()).build().toString())
+                .body(new InputStreamResource(content.input()));
     }
 }

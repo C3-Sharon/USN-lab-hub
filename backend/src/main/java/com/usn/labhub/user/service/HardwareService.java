@@ -5,10 +5,12 @@ import com.usn.labhub.user.domain.dto.hardware.HardwareLinkCreateDTO;
 import com.usn.labhub.user.domain.dto.hardware.HardwareProductCreateDTO;
 import com.usn.labhub.user.domain.dto.hardware.HardwareProductUpdateDTO;
 import com.usn.labhub.user.domain.dto.hardware.HardwareVersionCreateDTO;
+import com.usn.labhub.user.domain.entity.component.MediaObjectRecord;
 import com.usn.labhub.user.domain.entity.hardware.HardwareProductRecord;
 import com.usn.labhub.user.domain.entity.hardware.HardwareProjectContext;
 import com.usn.labhub.user.domain.entity.hardware.HardwareProjectVersionRecord;
 import com.usn.labhub.user.domain.entity.hardware.HardwareVersionRecord;
+import com.usn.labhub.user.domain.vo.component.MediaObjectVO;
 import com.usn.labhub.user.domain.vo.hardware.HardwareLinkVO;
 import com.usn.labhub.user.domain.vo.hardware.HardwareProductVO;
 import com.usn.labhub.user.domain.vo.hardware.HardwareVersionVO;
@@ -16,13 +18,22 @@ import com.usn.labhub.user.hardware.HardwareAccessPolicy;
 import com.usn.labhub.user.hardware.HardwareApiException;
 import com.usn.labhub.user.hardware.HardwareStateMachine;
 import com.usn.labhub.user.mapper.HardwareMapper;
+import com.usn.labhub.user.mapper.HardwareMediaMapper;
+import com.usn.labhub.user.media.CommittedMedia;
+import com.usn.labhub.user.media.MediaStorageException;
+import com.usn.labhub.user.media.MediaStoragePort;
+import com.usn.labhub.user.media.MediaUploadDescriptor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -32,13 +43,26 @@ public class HardwareService {
     private static final Pattern CODE_PATTERN = Pattern.compile("^[A-Za-z0-9._-]{1,40}$");
     private static final Set<String> READ_ONLY_PROJECT_STATUSES =
             Set.of("PAUSED", "COMPLETED", "ARCHIVED");
+    private static final long IMAGE_MAX_BYTES = 5L * 1024 * 1024;
+    private static final long ATTACHMENT_MAX_BYTES = 20L * 1024 * 1024;
+    private static final Map<String, String> ATTACHMENT_KINDS = Map.of(
+            "SCHEMATIC", "application/pdf",
+            "PCB", "application/pdf",
+            "FIRMWARE", "application/octet-stream",
+            "PLACEMENT", "text/csv",
+            "IMAGE", "image/jpeg");
 
     private final HardwareMapper mapper;
     private final HardwareAccessPolicy accessPolicy;
+    private final HardwareMediaMapper mediaMapper;
+    private final MediaStoragePort storage;
 
-    public HardwareService(HardwareMapper mapper, HardwareAccessPolicy accessPolicy) {
+    public HardwareService(HardwareMapper mapper, HardwareAccessPolicy accessPolicy,
+                           HardwareMediaMapper mediaMapper, MediaStoragePort storage) {
         this.mapper = mapper;
         this.accessPolicy = accessPolicy;
+        this.mediaMapper = mediaMapper;
+        this.storage = storage;
     }
 
     public List<HardwareProductVO> listProducts(Long projectId) {
@@ -266,6 +290,243 @@ public class HardwareService {
         return toLinkVO(link, version);
     }
 
+    @Transactional
+    public HardwareProductVO uploadProductImage(Long projectId, Long productId, MultipartFile file) {
+        Long actorId = requiredUserId();
+        requireManageContext(projectId);
+        HardwareProductRecord product = mapper.selectProductForUpdate(productId);
+        if (product == null || !projectId.equals(product.getProjectId())) {
+            throw HardwareApiException.notFound();
+        }
+        if (HardwareStateMachine.PRODUCT_ARCHIVED.equals(product.getStatus())) {
+            throw HardwareApiException.immutable();
+        }
+        long readyCount = mediaMapper.countReadyImages(productId);
+        if (readyCount >= 5) {
+            throw HardwareApiException.mediaLimitExceeded();
+        }
+
+        PreparedMedia prepared = prepareImage(file);
+        boolean retained = false;
+        try {
+            MediaObjectRecord media = newMedia("HARDWARE_PRODUCT", productId,
+                    readyCount == 0 ? "PRIMARY" : "GALLERY", (int) readyCount, null, prepared);
+            try {
+                mediaMapper.insertMedia(media);
+            } catch (DuplicateKeyException exception) {
+                throw HardwareApiException.duplicate();
+            }
+            touchProduct(productId, product.getVersion(), actorId);
+            retained = true;
+            return toProductVO(mapper.selectProductById(productId));
+        } finally {
+            if (!retained) {
+                storage.rollbackNewObject(prepared.committed());
+            }
+        }
+    }
+
+    @Transactional
+    public HardwareProductVO deleteProductImage(Long projectId, Long productId, Long mediaId) {
+        Long actorId = requiredUserId();
+        requireManageContext(projectId);
+        HardwareProductRecord product = mapper.selectProductForUpdate(productId);
+        if (product == null || !projectId.equals(product.getProjectId())) {
+            throw HardwareApiException.notFound();
+        }
+        if (HardwareStateMachine.PRODUCT_ARCHIVED.equals(product.getStatus())) {
+            throw HardwareApiException.immutable();
+        }
+
+        MediaObjectRecord target = mediaMapper.selectReadyMediaForUpdate(mediaId);
+        if (target == null || !"HARDWARE_PRODUCT".equals(target.getOwnerType())
+                || !productId.equals(target.getOwnerId())) {
+            throw HardwareApiException.mediaNotFound();
+        }
+        if (mediaMapper.markDeleted(mediaId, target.getVersion(), actorId,
+                LocalDateTime.now()) != 1) {
+            throw HardwareApiException.staleVersion();
+        }
+        if ("PRIMARY".equals(target.getRole())) {
+            MediaObjectRecord next = mediaMapper.selectFirstReadyImageForUpdate(productId);
+            if (next != null && mediaMapper.promotePrimary(next.getId(), next.getVersion()) != 1) {
+                throw HardwareApiException.staleVersion();
+            }
+        }
+        touchProduct(productId, product.getVersion(), actorId);
+        return toProductVO(mapper.selectProductById(productId));
+    }
+
+    public HardwareContent getProductImageContent(Long projectId, Long productId, Long mediaId) {
+        requireReadContext(projectId);
+        requireProductInProject(projectId, productId);
+        MediaObjectRecord media = mediaMapper.selectReadyImage(productId, mediaId);
+        if (media == null) {
+            throw HardwareApiException.mediaNotFound();
+        }
+        try {
+            return new HardwareContent(storage.open(media.getDisplayObjectKey()), media.getContentType());
+        } catch (MediaStorageException exception) {
+            throw HardwareApiException.mediaStorageFailed();
+        }
+    }
+
+    @Transactional
+    public HardwareVersionVO uploadVersionAttachment(Long projectId, Long productId, Long versionId,
+                                                     MultipartFile file, String kind) {
+        Long actorId = requiredUserId();
+        requireManageContext(projectId);
+        HardwareVersionRecord version = lockVersionInProject(projectId, productId, versionId);
+        if (!HardwareStateMachine.VERSION_DRAFT.equals(version.getStatus())) {
+            throw HardwareApiException.immutable();
+        }
+        String normalizedKind = trimToNull(kind);
+        if (normalizedKind == null || !ATTACHMENT_KINDS.containsKey(normalizedKind)) {
+            throw HardwareApiException.invalidParameter("版本附件 kind 非法");
+        }
+
+        PreparedMedia prepared = "IMAGE".equals(normalizedKind)
+                ? prepareImage(file) : prepareAttachment(file, normalizedKind);
+        boolean retained = false;
+        try {
+            MediaObjectRecord media = newMedia("HARDWARE_VERSION", versionId,
+                    "GALLERY", 0, normalizedKind, prepared);
+            try {
+                mediaMapper.insertMedia(media);
+            } catch (DuplicateKeyException exception) {
+                throw HardwareApiException.duplicate();
+            }
+            touchVersion(versionId, version.getVersion(), actorId);
+            retained = true;
+            return toVersionVO(mapper.selectVersionById(versionId));
+        } finally {
+            if (!retained) {
+                storage.rollbackNewObject(prepared.committed());
+            }
+        }
+    }
+
+    @Transactional
+    public HardwareVersionVO deleteVersionAttachment(Long projectId, Long productId, Long versionId,
+                                                     Long mediaId) {
+        Long actorId = requiredUserId();
+        requireManageContext(projectId);
+        HardwareVersionRecord version = lockVersionInProject(projectId, productId, versionId);
+        if (!HardwareStateMachine.VERSION_DRAFT.equals(version.getStatus())) {
+            throw HardwareApiException.immutable();
+        }
+        MediaObjectRecord target = mediaMapper.selectReadyMediaForUpdate(mediaId);
+        if (target == null || !"HARDWARE_VERSION".equals(target.getOwnerType())
+                || !versionId.equals(target.getOwnerId())) {
+            throw HardwareApiException.mediaNotFound();
+        }
+        if (mediaMapper.markDeleted(mediaId, target.getVersion(), actorId,
+                LocalDateTime.now()) != 1) {
+            throw HardwareApiException.staleVersion();
+        }
+        touchVersion(versionId, version.getVersion(), actorId);
+        return toVersionVO(mapper.selectVersionById(versionId));
+    }
+
+    public HardwareAttachmentContent getVersionAttachmentContent(Long projectId, Long productId,
+                                                                 Long versionId, Long mediaId) {
+        requireReadContext(projectId);
+        requireProductInProject(projectId, productId);
+        HardwareVersionRecord version = mapper.selectVersionById(versionId);
+        if (version == null || !productId.equals(version.getProductId())) {
+            throw HardwareApiException.notFound();
+        }
+        MediaObjectRecord media = mediaMapper.selectReadyAttachment(versionId, mediaId);
+        if (media == null) {
+            throw HardwareApiException.mediaNotFound();
+        }
+        try {
+            return new HardwareAttachmentContent(storage.open(media.getDisplayObjectKey()),
+                    media.getContentType(), media.getOriginalFileName());
+        } catch (MediaStorageException exception) {
+            throw HardwareApiException.mediaStorageFailed();
+        }
+    }
+
+    private void touchProduct(Long productId, Long expectedVersion, Long actorId) {
+        if (mapper.updateProductFields(productId, expectedVersion, null, null, null, null, null,
+                actorId, LocalDateTime.now()) != 1) {
+            throw HardwareApiException.staleVersion();
+        }
+    }
+
+    private void touchVersion(Long versionId, Long expectedVersion, Long actorId) {
+        if (mapper.touchVersion(versionId, expectedVersion, actorId, LocalDateTime.now()) != 1) {
+            throw HardwareApiException.staleVersion();
+        }
+    }
+
+    private MediaObjectRecord newMedia(String ownerType, Long ownerId, String role, int sortOrder,
+                                       String kind, PreparedMedia prepared) {
+        CommittedMedia committed = prepared.committed();
+        MediaObjectRecord media = new MediaObjectRecord();
+        media.setOwnerType(ownerType);
+        media.setOwnerId(ownerId);
+        media.setRole(role);
+        media.setStatus("READY");
+        media.setOriginalFileName(prepared.originalFilename());
+        media.setContentType(committed.contentType());
+        media.setSizeBytes(committed.sizeBytes());
+        media.setWidth(committed.width());
+        media.setHeight(committed.height());
+        media.setSha256(committed.sha256());
+        media.setOriginalObjectKey(committed.originalObjectKey());
+        media.setDisplayObjectKey(committed.displayObjectKey());
+        media.setKind(kind);
+        media.setSortOrder(sortOrder);
+        media.setReadyDedupSlot(1);
+        media.setReadyPrimarySlot("PRIMARY".equals(role) ? 1 : null);
+        media.setVersion(1);
+        media.setUploadedBy(requiredUserId());
+        media.setUploadedAt(LocalDateTime.now());
+        return media;
+    }
+
+    private PreparedMedia prepareImage(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw HardwareApiException.mediaTypeUnsupported();
+        }
+        try {
+            var staged = storage.stage(file.getInputStream(), IMAGE_MAX_BYTES);
+            CommittedMedia committed = storage.commit(staged,
+                    new MediaUploadDescriptor(file.getOriginalFilename(), file.getContentType()));
+            return new PreparedMedia(file.getOriginalFilename().trim(), committed);
+        } catch (MediaStorageException exception) {
+            throw mapStorageException(exception);
+        } catch (IOException exception) {
+            throw HardwareApiException.mediaStorageFailed();
+        }
+    }
+
+    private PreparedMedia prepareAttachment(MultipartFile file, String kind) {
+        if (file == null || file.isEmpty()) {
+            throw HardwareApiException.mediaTypeUnsupported();
+        }
+        try {
+            var staged = storage.stage(file.getInputStream(), ATTACHMENT_MAX_BYTES);
+            CommittedMedia committed = storage.commitRaw(staged,
+                    new MediaUploadDescriptor(file.getOriginalFilename(), file.getContentType()));
+            return new PreparedMedia(file.getOriginalFilename().trim(), committed);
+        } catch (MediaStorageException exception) {
+            throw mapStorageException(exception);
+        } catch (IOException exception) {
+            throw HardwareApiException.mediaStorageFailed();
+        }
+    }
+
+    private HardwareApiException mapStorageException(MediaStorageException exception) {
+        return switch (exception.getReason()) {
+            case TOO_LARGE -> HardwareApiException.mediaLimitExceeded();
+            case TYPE_UNSUPPORTED, DECODE_FAILED -> HardwareApiException.mediaTypeUnsupported();
+            default -> HardwareApiException.mediaStorageFailed();
+        };
+    }
+
     private HardwareProjectContext requireReadContext(Long projectId) {
         HardwareProjectContext context = mapper.selectProjectContext(projectId, requiredUserId());
         if (context == null || context.getProjectStatus() == null
@@ -333,6 +594,7 @@ public class HardwareService {
         vo.setSummary(product.getSummary());
         vo.setStatus(product.getStatus());
         vo.setVersion(product.getVersion());
+        vo.setImages(mediaMapper.selectReadyImages(product.getId()));
         return vo;
     }
 
@@ -344,6 +606,7 @@ public class HardwareService {
         vo.setCodename(version.getCodename());
         vo.setStatus(version.getStatus());
         vo.setVersion(version.getVersion());
+        vo.setAttachments(mediaMapper.selectReadyAttachments(version.getId()));
         return vo;
     }
 
@@ -378,5 +641,15 @@ public class HardwareService {
 
     private String trimToNull(String value) {
         return StringUtils.hasText(value) ? value.trim() : null;
+    }
+
+    public record HardwareContent(InputStream input, String contentType) {
+    }
+
+    public record HardwareAttachmentContent(InputStream input, String contentType,
+                                            String fileName) {
+    }
+
+    private record PreparedMedia(String originalFilename, CommittedMedia committed) {
     }
 }
