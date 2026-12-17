@@ -18,6 +18,7 @@ public class ExperimentRevisionRow {
     private String anomaly;
     private String conclusion;
     private String hardwareVersionRef;
+    private Long hardwareVersionId;
     private String deviceInstanceRef;
     private String firmwareVersion;
     private String bomVersionRef;
