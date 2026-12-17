@@ -154,6 +154,9 @@ const pageSubtitle = computed(() => {
   if (route.path.startsWith('/assets') || route.path.startsWith('/asset-')) {
     return '独立编号资产、借用交接、归还验收与维护记录'
   }
+  if (route.path.startsWith('/hardware')) {
+    return '自研硬件产品、版本档案与项目关联（BOM/打板/装配在后续周次）'
+  }
   if (route.path.startsWith('/iot')) return 'IoT 设备、告警、建议、指令与日志'
   return ''
 })
@@ -249,6 +252,15 @@ const menuItems = computed(() => {
         { index: '/asset-loans', title: '借用队列', icon: ICON.issue, roles: [ROLE.SYSTEM_ADMIN, ROLE.TEACHER, ROLE.STOCK_KEEPER, ROLE.MEMBER] },
         { index: '/asset-maintenances', title: '维护记录', icon: ICON.command, roles: [ROLE.SYSTEM_ADMIN, ROLE.TEACHER, ROLE.STOCK_KEEPER, ROLE.MEMBER] },
         { index: '/asset-categories', title: '资产分类', icon: ICON.category, roles: [ROLE.SYSTEM_ADMIN, ROLE.STOCK_KEEPER] }
+      ]
+    },
+    {
+      index: '/hardware',
+      title: '自研硬件',
+      icon: ICON.device,
+      roles: [ROLE.SYSTEM_ADMIN, ROLE.TEACHER, ROLE.STOCK_KEEPER, ROLE.MEMBER],
+      children: [
+        { index: '/hardware/products', title: '硬件产品与版本', icon: ICON.device, roles: [ROLE.SYSTEM_ADMIN, ROLE.TEACHER, ROLE.STOCK_KEEPER, ROLE.MEMBER] }
       ]
     },
     {

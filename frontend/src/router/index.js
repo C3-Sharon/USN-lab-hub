@@ -54,6 +54,11 @@ import AssetLoanReturn from '@/views/assets/AssetLoanReturn.vue'
 import AssetMaintenanceList from '@/views/assets/AssetMaintenanceList.vue'
 import AssetMaintenanceDetail from '@/views/assets/AssetMaintenanceDetail.vue'
 import AssetCategoryManage from '@/views/assets/AssetCategoryManage.vue'
+import HardwareProductList from '@/views/hardware/HardwareProductList.vue'
+import HardwareProductDetail from '@/views/hardware/HardwareProductDetail.vue'
+import HardwareProductEditor from '@/views/hardware/HardwareProductEditor.vue'
+import HardwareVersionDetail from '@/views/hardware/HardwareVersionDetail.vue'
+import HardwareVersionEditor from '@/views/hardware/HardwareVersionEditor.vue'
 import IotOperationLogs from '@/views/iot/OperationLogs.vue'
 import IotPublic from '@/views/iot/PublicDisplay.vue'
 import Pm001Live from '@/views/iot/Pm001Live.vue'
@@ -439,6 +444,48 @@ const routes = [
         name: 'AssetCategoryManage',
         component: AssetCategoryManage,
         meta: { title: '资产分类', roles: [ROLE.SYSTEM_ADMIN, ROLE.STOCK_KEEPER] }
+      },
+      {
+        path: 'hardware/products',
+        name: 'HardwareProductList',
+        component: HardwareProductList,
+        meta: { title: '自研硬件产品', roles: [ROLE.SYSTEM_ADMIN, ROLE.TEACHER, ROLE.STOCK_KEEPER, ROLE.MEMBER] }
+      },
+      {
+        path: 'hardware/products/new',
+        name: 'HardwareProductCreate',
+        component: HardwareProductEditor,
+        meta: { title: '新建硬件产品', roles: [ROLE.SYSTEM_ADMIN, ROLE.TEACHER, ROLE.STOCK_KEEPER] }
+      },
+      {
+        path: 'hardware/products/:id/edit',
+        name: 'HardwareProductEdit',
+        component: HardwareProductEditor,
+        meta: { title: '编辑硬件产品', roles: [ROLE.SYSTEM_ADMIN, ROLE.TEACHER, ROLE.STOCK_KEEPER] }
+      },
+      {
+        path: 'hardware/products/:id',
+        name: 'HardwareProductDetail',
+        component: HardwareProductDetail,
+        meta: { title: '硬件产品详情', roles: [ROLE.SYSTEM_ADMIN, ROLE.TEACHER, ROLE.STOCK_KEEPER, ROLE.MEMBER] }
+      },
+      {
+        path: 'hardware/products/:productId/versions/new',
+        name: 'HardwareVersionCreate',
+        component: HardwareVersionEditor,
+        meta: { title: '新建硬件版本', roles: [ROLE.SYSTEM_ADMIN, ROLE.TEACHER, ROLE.STOCK_KEEPER] }
+      },
+      {
+        path: 'hardware/versions/:id/edit',
+        name: 'HardwareVersionEdit',
+        component: HardwareVersionEditor,
+        meta: { title: '编辑硬件版本', roles: [ROLE.SYSTEM_ADMIN, ROLE.TEACHER, ROLE.STOCK_KEEPER] }
+      },
+      {
+        path: 'hardware/versions/:id',
+        name: 'HardwareVersionDetail',
+        component: HardwareVersionDetail,
+        meta: { title: '硬件版本详情', roles: [ROLE.SYSTEM_ADMIN, ROLE.TEACHER, ROLE.STOCK_KEEPER, ROLE.MEMBER] }
       }
     ]
   },
