@@ -154,11 +154,55 @@ STOCK_KEEPER/SYSTEM_ADMIN 可在 APPROVED 且未发放时通过 `reallocate` 改
 
 ### D11 盘点修正范围
 
-**W49 第 13 周 FROZEN（业务语义，取代 W46 原排期，依据 W48 D8）。第 14 周 W50 实现并联调盘点写 API，包括 STOCKTAKE_ADJUSTMENT。** W49 不开放入口、不迁移、不写流水。W50 产品确认路由与错误码，后端负责授权、事务、审计及恢复验证，前端负责实盘录入、独立复核和冲突刷新。
+**W50 第 14 周 FROZEN（产品接口基线，产品 PR 合入 dev 生效，未验收）。** 承接 W49 §4.A。本节专用于盘点，沿用 §8 锁序、§11 错误外层和 §12 分页。以下字段及样例也是 [W50 周任务](../weekly/2026-W50.md) 的唯一实现依据。
 
-字段草案：盘点单 id、counterId、reviewerId（正 long，复核前 reviewerId 为空），status（下列枚举），version（非负 long 乐观锁）。每单至少一行，batchId（正 long）单内唯一，bookQuantity（建单时服务端快照 currentQuantity）、actualQuantity（提交必填，非负）、deltaQuantity（服务端计算实盘减账面）均 decimal(19,3)，沿用批次单位。例 10 件实盘 8 件记 -2，12 件记 +2。差异行必填 reason，驳回必填 reviewNote（均非空文本）。
+#### 字段、状态与权限
 
-STOCK_KEEPER 建单 DRAFT，盘点人录入并确认提交 → PENDING_REVIEW，另一名 STOCK_KEEPER 或 SYSTEM_ADMIN 逐行核对后整单确认 → POSTED，或驳回 → REJECTED。终态只读，驳回重建，禁止自审和代签。仅 POSTED 入账。锁定批次并重验快照及变更版本，账变或实盘低于预占则整单回滚，驳回重盘。每非零行唯一关联一条有符号 STOCKTAKE_ADJUSTMENT，同事务更新批次与汇总，零差保留双签无流水。保留两人、时间、理由及前后值。并发或重试只能入账一次，禁止直接改余额。恢复验证须以流水重算并核对批次、汇总和预占。
+- 单头 id、counterId、reviewerId 为正 long。建单人即盘点人，复核前 reviewerId 为 null。version 为非负 long，从 0 开始，每次成功转换加一。status 仅允许 DRAFT → PENDING_REVIEW → POSTED 或 REJECTED。reviewNote 为整单复核文本，默认 null，驳回必填且去空白非空。两终态只读，驳回后重建。
+- lines 至少一行，batchId 为单内唯一正 long。沿用批次单位，数量均为 decimal(19,3) JSON 数字，超精度拒绝。bookQuantity 为建单锁内 currentQuantity 快照。actualQuantity 草稿为 null，提交全量必填且非负。deltaQuantity 草稿为 null，提交由服务端计算 actualQuantity − bookQuantity。reason 为行文本，默认 null，非零差必填且去空白非空。
+- STOCK_KEEPER 可建单，仅本人可录入并提交。草稿只保存批次和快照，实盘在页面录入后一次提交。另一名 STOCK_KEEPER 或 SYSTEM_ADMIN 逐行核对后整单通过或驳回。管理员身份不能解除自审限制。身份取当前认证主体，拒绝代签、额外字段及客户端回传快照或差值。
+- 两角色仅可读授权库存范围内整单，任一行不可见则整单不可见。普通成员只沿用既有可见库存汇总和本人领用视图，禁止访问盘点列表、详情和动作。盘点响应不含成本、采购来源或隐藏批次信息。
+
+#### HTTP
+
+基址 `/api/inventory-stocktakes`，下表路径相对基址，成功均 HTTP 200，外层为 `{"code":200,"msg":"操作成功","data":{}}`，写入和详情 data 为完整单据。动作只接受表中字段，示例通过与驳回为互斥分支。
+
+| 方法与路径 | 请求 | 结果 |
+|---|---|---|
+| GET 基址 | `?page=1&pageSize=20&status=PENDING_REVIEW`，status 可选 | 按 id 降序，data 为 `{"total":0,"items":[]}`，items 元素为不含 lines 的单头 |
+| GET /41 | 无请求体 | 当前单据 |
+| POST 基址 | `{"lines":[{"batchId":11}]}` | DRAFT，version 0 |
+| POST /41/submit | `{"lines":[{"batchId":11,"actualQuantity":8.000,"reason":"清点短少两件"}]}` | 批次集合必须与建单相同，PENDING_REVIEW，version 1 |
+| POST /41/approve | `{"reviewNote":"复点一致"}` | POSTED，version 2 |
+| POST /41/reject | `{"reviewNote":"批次混放，重新盘点"}` | REJECTED，version 2 |
+
+41 代表路径参数 {id}。所有 POST 必带 §8.7 的 Idempotency-Key（例 stocktake-41-submit），建单外另带 If-Match（提交 `"0"`，复核 `"1"`，双引号内为单据 version，不另传 body version）。通过示例及冲突示例分别为
+
+```json
+{"code":200,"msg":"操作成功","data":{"id":41,"status":"POSTED","version":2,"counterId":7,"reviewerId":9,"reviewNote":"复点一致","lines":[{"batchId":11,"bookQuantity":10.000,"actualQuantity":8.000,"deltaQuantity":-2.000,"reason":"清点短少两件"}]}}
+```
+
+```json
+{"code":409,"msg":"账面已变化，请驳回重盘","reason":"STOCKTAKE_BOOK_CHANGED","data":{"traceId":"t41"}}
+```
+
+| HTTP | reason 与判定 |
+|---|---|
+| 400 | INVALID_PARAMETER 缺头、格式错误、空行集、重复或增删批次、非法数量、代填服务端字段、缺必要说明 |
+| 401 | 按 §11.2 全局鉴权 |
+| 403 | STOCKTAKE_OPERATION_DENIED 角色不符或他人提交，STOCKTAKE_SELF_REVIEW 自审含驳回 |
+| 404 | STOCKTAKE_NOT_FOUND 单据不存在或不可见，INVENTORY_BATCH_NOT_FOUND 建单批次不存在或不可见 |
+| 409 | IDEMPOTENCY_KEY_REUSED 同键异请求，VERSION_CONFLICT 旧版本，STOCKTAKE_STATE_CONFLICT 当前版本下动作非法 |
+| 409 | INVENTORY_INSUFFICIENT_STOCK 实盘低于批次预占，STOCKTAKE_BOOK_CHANGED 快照失效，INVENTORY_CONCURRENT_CONFLICT 条件更新失败 |
+| 500 | STOCKTAKE_TRANSACTION_FAILED 事务异常，回滚后返回 traceId |
+
+#### 一致性与恢复
+
+重验权限后按 §8.7 串行同键，摘要包含具体路径、请求体和 If-Match。成功重放先于版本与状态检查，精确返回原响应。新命令依次锁幂等记录、单据及行、按 componentId 升序的汇总、按 (componentId,batchId) 升序的批次、按 §8.1 的预占及分配。锁内先验单据版本再验状态，条件写入须命中一行。
+
+建单同步记录各批次账变位置（可用该批次最后一条已入账流水标识，无流水记空，后端须验证顺序可靠性）。沿用 §8.7 不增批次 version。通过时锁内重验全部行，先检查 actualQuantity ≥ 当前 reservedQuantity，再比对 currentQuantity 和账变位置，数量往返仍算账变。提交只记录盘点签名和实盘，驳回不受账变阻挡。失败保留原状态，账变须驳回重建。
+
+仅通过时每非零行追加一条 movementType=STOCKTAKE_ADJUSTMENT、sourceType=STOCKTAKE、sourceId=单据 id、batchId=对应批次、quantityDelta=有符号差值的流水，按 §8.6 唯一。同事务按差值更新批次 current 与汇总 onHand，预占不动，零差不写流水。提交与复核分别留存本人、时间、原因或意见及前后值，零差也保留双签。状态、审计、库存、流水和成功幂等结果原子提交。恢复按 W50 验收脚本从入库起重算，不用余额反推流水。
 
 ### D12 项目关联与可见性
 
