@@ -17,6 +17,8 @@ import com.usn.labhub.user.domain.entity.experiment.ExperimentRecordRow;
 import com.usn.labhub.user.domain.entity.experiment.ExperimentRevisionRow;
 import com.usn.labhub.user.domain.entity.experiment.IdempotencyRow;
 import com.usn.labhub.user.domain.entity.collection.CollectionSnapshotRow;
+import com.usn.labhub.user.domain.entity.hardware.HardwareProductRecord;
+import com.usn.labhub.user.domain.entity.hardware.HardwareVersionRecord;
 import com.usn.labhub.user.domain.entity.project.ProjectRecord;
 import com.usn.labhub.user.domain.vo.project.ProjectDetailVO;
 import com.usn.labhub.user.experiment.ExperimentApiException;
@@ -24,6 +26,7 @@ import com.usn.labhub.user.learning.template.ExperimentTemplateSchemaValidator;
 import com.usn.labhub.user.learning.template.TemplateValidationResult;
 import com.usn.labhub.user.mapper.ExperimentRecordMapper;
 import com.usn.labhub.user.mapper.CollectionMapper;
+import com.usn.labhub.user.mapper.HardwareMapper;
 import com.usn.labhub.user.mapper.ProjectMapper;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -55,14 +58,17 @@ public class ExperimentRecordService {
     private final CollectionMapper collectionMapper;
     private final ObjectMapper objectMapper;
     private final ProjectMapper projectMapper;
+    private final HardwareMapper hardwareMapper;
     private final ExperimentTemplateSchemaValidator schemaValidator;
 
     public ExperimentRecordService(ExperimentRecordMapper mapper, CollectionMapper collectionMapper,
-                                   ObjectMapper objectMapper, ProjectMapper projectMapper) {
+                                   ObjectMapper objectMapper, ProjectMapper projectMapper,
+                                   HardwareMapper hardwareMapper) {
         this.mapper = mapper;
         this.collectionMapper = collectionMapper;
         this.objectMapper = objectMapper;
         this.projectMapper = projectMapper;
+        this.hardwareMapper = hardwareMapper;
         this.schemaValidator = new ExperimentTemplateSchemaValidator(objectMapper);
     }
 
@@ -120,6 +126,7 @@ public class ExperimentRecordService {
         }
 
         copyRevisionFields(revision, request);
+        applyHardwareBinding(revision, request, record);
         revision.setContentJson(writeJson(request.getContentJson()));
         revision.setVersion(request.getRevisionVersion());
         revision.setUpdateTime(LocalDateTime.now());
@@ -500,7 +507,7 @@ public class ExperimentRecordService {
         revision.setResult(trim(request.getResult()));
         revision.setAnomaly(trim(request.getAnomaly()));
         revision.setConclusion(trim(request.getConclusion()));
-        revision.setHardwareVersionRef(trim(request.getHardwareVersionRef()));
+        applyCreateHardwareBinding(revision, request);
         revision.setDeviceInstanceRef(trim(request.getDeviceInstanceRef()));
         revision.setFirmwareVersion(trim(request.getFirmwareVersion()));
         revision.setBomVersionRef(trim(request.getBomVersionRef()));
@@ -518,11 +525,67 @@ public class ExperimentRecordService {
         revision.setResult(trim(request.getResult()));
         revision.setAnomaly(trim(request.getAnomaly()));
         revision.setConclusion(trim(request.getConclusion()));
-        revision.setHardwareVersionRef(trim(request.getHardwareVersionRef()));
         revision.setDeviceInstanceRef(trim(request.getDeviceInstanceRef()));
         revision.setFirmwareVersion(trim(request.getFirmwareVersion()));
         revision.setBomVersionRef(trim(request.getBomVersionRef()));
         revision.setChangeSummary(trim(request.getChangeSummary()));
+    }
+
+    private void applyCreateHardwareBinding(ExperimentRevisionRow revision,
+                                            ExperimentRecordCreateDTO request) {
+        String ref = trim(request.getHardwareVersionRef());
+        Long versionId = request.getHardwareVersionId();
+        if (versionId != null) {
+            if (StringUtils.hasText(ref)) {
+                throw ExperimentApiException.invalid();
+            }
+            requireBindableVersion(versionId, request.getProjectId(), false);
+            revision.setHardwareVersionId(versionId);
+            revision.setHardwareVersionRef(null);
+        } else {
+            revision.setHardwareVersionId(null);
+            revision.setHardwareVersionRef(ref);
+        }
+    }
+
+    private void applyHardwareBinding(ExperimentRevisionRow revision,
+                                      ExperimentRevisionUpdateDTO request,
+                                      ExperimentRecordRow record) {
+        boolean specified = request.isHardwareVersionIdSpecified();
+        Long newId = specified ? request.getHardwareVersionId() : revision.getHardwareVersionId();
+        String existingRef = revision.getHardwareVersionRef();
+        String requestRef = trim(request.getHardwareVersionRef());
+
+        if (newId != null) {
+            requireBindableVersion(newId, record.getProjectId(), newId.equals(revision.getHardwareVersionId()));
+            if (StringUtils.hasText(requestRef) && !requestRef.equals(existingRef)) {
+                throw ExperimentApiException.invalid();
+            }
+            revision.setHardwareVersionId(newId);
+            revision.setHardwareVersionRef(existingRef);
+        } else {
+            revision.setHardwareVersionId(null);
+            revision.setHardwareVersionRef(requestRef);
+        }
+    }
+
+    private void requireBindableVersion(Long versionId, Long projectId, boolean allowDeprecated) {
+        if (projectId == null) {
+            throw ExperimentApiException.invalid();
+        }
+        HardwareVersionRecord version = hardwareMapper.selectVersionById(versionId);
+        if (version == null) {
+            throw ExperimentApiException.versionUnavailable();
+        }
+        HardwareProductRecord product = hardwareMapper.selectProductById(version.getProductId());
+        if (product == null || !projectId.equals(product.getProjectId())
+                || "ARCHIVED".equals(product.getStatus())) {
+            throw ExperimentApiException.versionUnavailable();
+        }
+        if ("DRAFT".equals(version.getStatus())
+                || ("DEPRECATED".equals(version.getStatus()) && !allowDeprecated)) {
+            throw ExperimentApiException.versionUnavailable();
+        }
     }
 
     private void validateFeedback(ExperimentRecordRow record, ExperimentRevisionRow revision,
@@ -692,6 +755,7 @@ public class ExperimentRecordService {
             result.put("anomaly", row.getAnomaly());
             result.put("conclusion", row.getConclusion());
             result.put("hardwareVersionRef", row.getHardwareVersionRef());
+            result.put("hardwareVersionId", row.getHardwareVersionId());
             result.put("deviceInstanceRef", row.getDeviceInstanceRef());
             result.put("firmwareVersion", row.getFirmwareVersion());
             result.put("bomVersionRef", row.getBomVersionRef());

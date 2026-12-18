@@ -33,6 +33,7 @@ public class ExperimentRecordCreateDTO {
     private String conclusion;
     @Size(max = 100)
     private String hardwareVersionRef;
+    private Long hardwareVersionId;
     @Size(max = 100)
     private String deviceInstanceRef;
     @Size(max = 100)

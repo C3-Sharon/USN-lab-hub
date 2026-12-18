@@ -1,6 +1,7 @@
 package com.usn.labhub.user.domain.dto.experiment;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.annotation.JsonSetter;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -28,6 +29,8 @@ public class ExperimentRevisionUpdateDTO {
     private String conclusion;
     @Size(max = 100)
     private String hardwareVersionRef;
+    private Long hardwareVersionId;
+    private boolean hardwareVersionIdSpecified;
     @Size(max = 100)
     private String deviceInstanceRef;
     @Size(max = 100)
@@ -36,4 +39,10 @@ public class ExperimentRevisionUpdateDTO {
     private String bomVersionRef;
     @Size(max = 500)
     private String changeSummary;
+
+    @JsonSetter("hardwareVersionId")
+    public void setHardwareVersionId(Long hardwareVersionId) {
+        this.hardwareVersionId = hardwareVersionId;
+        this.hardwareVersionIdSpecified = true;
+    }
 }

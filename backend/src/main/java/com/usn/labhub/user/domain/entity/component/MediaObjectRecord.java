@@ -19,6 +19,7 @@ public class MediaObjectRecord {
     private String sha256;
     private String originalObjectKey;
     private String displayObjectKey;
+    private String kind;
     private Integer sortOrder;
     private Integer readyDedupSlot;
     private Integer readyPrimarySlot;

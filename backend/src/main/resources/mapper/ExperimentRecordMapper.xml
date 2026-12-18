@@ -87,12 +87,12 @@
             useGeneratedKeys="true" keyProperty="id">
         INSERT INTO lab_experiment_revision(
             record_id, revision_no, status, content_json, purpose, environment, steps,
-            result_text, anomaly, conclusion, hardware_version_ref, device_instance_ref,
+            result_text, anomaly, conclusion, hardware_version_ref, hardware_version_id, device_instance_ref,
             firmware_version, bom_version_ref, collection_snapshot_id, change_summary,
             previous_revision_id, created_by, version, create_time, update_time
         ) VALUES (
             #{recordId}, #{revisionNo}, #{status}, #{contentJson}, #{purpose}, #{environment}, #{steps},
-            #{result}, #{anomaly}, #{conclusion}, #{hardwareVersionRef}, #{deviceInstanceRef},
+            #{result}, #{anomaly}, #{conclusion}, #{hardwareVersionRef}, #{hardwareVersionId}, #{deviceInstanceRef},
             #{firmwareVersion}, #{bomVersionRef}, #{collectionSnapshotId}, #{changeSummary},
             #{previousRevisionId}, #{createdBy}, #{version}, #{createTime}, #{updateTime}
         )
@@ -145,7 +145,8 @@
     <sql id="revisionColumns">
         id, record_id AS recordId, revision_no AS revisionNo, status, content_json AS contentJson,
         purpose, environment, steps, result_text AS result, anomaly, conclusion,
-        hardware_version_ref AS hardwareVersionRef, device_instance_ref AS deviceInstanceRef,
+        hardware_version_ref AS hardwareVersionRef, hardware_version_id AS hardwareVersionId,
+        device_instance_ref AS deviceInstanceRef,
         firmware_version AS firmwareVersion, bom_version_ref AS bomVersionRef,
         collection_snapshot_id AS collectionSnapshotId, change_summary AS changeSummary,
         previous_revision_id AS previousRevisionId, created_by AS createdBy,
@@ -174,7 +175,8 @@
         UPDATE lab_experiment_revision
         SET content_json=#{contentJson}, purpose=#{purpose}, environment=#{environment}, steps=#{steps},
             result_text=#{result}, anomaly=#{anomaly}, conclusion=#{conclusion},
-            hardware_version_ref=#{hardwareVersionRef}, device_instance_ref=#{deviceInstanceRef},
+            hardware_version_ref=#{hardwareVersionRef}, hardware_version_id=#{hardwareVersionId},
+            device_instance_ref=#{deviceInstanceRef},
             firmware_version=#{firmwareVersion}, bom_version_ref=#{bomVersionRef},
             change_summary=#{changeSummary}, version=version+1, update_time=#{updateTime}
         WHERE id=#{id} AND record_id=#{recordId} AND status='EDITABLE' AND version=#{version}
@@ -221,12 +223,12 @@
     <insert id="cloneRevision">
         INSERT INTO lab_experiment_revision(
             record_id, revision_no, status, content_json, purpose, environment, steps,
-            result_text, anomaly, conclusion, hardware_version_ref, device_instance_ref,
+            result_text, anomaly, conclusion, hardware_version_ref, hardware_version_id, device_instance_ref,
             firmware_version, bom_version_ref, collection_snapshot_id, change_summary,
             previous_revision_id, created_by, version, create_time, update_time
         )
         SELECT record_id, #{nextRevisionNo}, 'EDITABLE', content_json, purpose, environment, steps,
-               result_text, anomaly, conclusion, hardware_version_ref, device_instance_ref,
+               result_text, anomaly, conclusion, hardware_version_ref, hardware_version_id, device_instance_ref,
                firmware_version, bom_version_ref, collection_snapshot_id, #{changeSummary},
                id, #{createdBy}, 1, #{now}, #{now}
         FROM lab_experiment_revision WHERE id=#{sourceRevisionId}

@@ -58,6 +58,11 @@ public class ExperimentApiException extends RuntimeException {
                 "该实验修订不可修改", null);
     }
 
+    public static ExperimentApiException versionUnavailable() {
+        return new ExperimentApiException(HttpStatus.CONFLICT, "VERSION_UNAVAILABLE",
+                "硬件版本不可用于绑定", null);
+    }
+
     public static ExperimentApiException versionConflict(int currentVersion) {
         return new ExperimentApiException(HttpStatus.CONFLICT, "VERSION_CONFLICT",
                 "数据已被更新，请刷新后重试", Map.of("currentVersion", currentVersion));

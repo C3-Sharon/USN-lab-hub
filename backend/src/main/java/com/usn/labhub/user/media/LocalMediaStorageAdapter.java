@@ -14,8 +14,10 @@ import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.Locale;
 import java.util.regex.Pattern;
 
 @Component
@@ -24,8 +26,12 @@ public class LocalMediaStorageAdapter implements MediaStoragePort {
     static final long MAX_BYTES = 5L * 1024 * 1024;
     private static final int BUFFER_SIZE = 8192;
     private static final Pattern OBJECT_KEY = Pattern.compile(
-            "^(original|display)/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(jpg|jpeg|png)$");
+            "^(original|display)/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(jpg|jpeg|png|pdf|bin|csv)$");
     private static final Set<String> ALLOWED_PREFIXES = Set.of("original", "display");
+    private static final Map<String, String> RAW_CONTENT_TYPES = Map.of(
+            "pdf", "application/pdf",
+            "bin", "application/octet-stream",
+            "csv", "text/csv");
 
     private final Path root;
     private final Path stagingDirectory;
@@ -57,6 +63,11 @@ public class LocalMediaStorageAdapter implements MediaStoragePort {
 
     @Override
     public StagedMedia stage(InputStream source) {
+        return stage(source, MAX_BYTES);
+    }
+
+    @Override
+    public StagedMedia stage(InputStream source, long maxBytes) {
         if (source == null) {
             throw MediaStorageException.typeUnsupported();
         }
@@ -64,7 +75,7 @@ public class LocalMediaStorageAdapter implements MediaStoragePort {
         try {
             temporary = Files.createTempFile(stagingDirectory, "upload-", ".tmp");
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            long size = copyWithLimit(source, temporary, digest);
+            long size = copyWithLimit(source, temporary, digest, maxBytes);
             if (size == 0) {
                 throw MediaStorageException.typeUnsupported();
             }
@@ -74,6 +85,28 @@ public class LocalMediaStorageAdapter implements MediaStoragePort {
             throw exception;
         } catch (IOException | NoSuchAlgorithmException exception) {
             deleteQuietly(temporary);
+            throw MediaStorageException.storageFailed(exception);
+        }
+    }
+
+    @Override
+    public CommittedMedia commitRaw(StagedMedia staged, MediaUploadDescriptor descriptor) {
+        LocalStagedMedia local = requireLocalStagedMedia(staged);
+        Path originalTarget = null;
+        boolean originalMoved = false;
+        try {
+            String extension = validateRawDescriptor(descriptor);
+            String originalKey = objectKey("original", extension);
+            originalTarget = resolveObjectKey(originalKey);
+            fileMover.moveAtomically(local.path(), originalTarget);
+            originalMoved = true;
+            return new LocalCommittedMedia(root, originalKey, originalKey, local.sizeBytes(),
+                    local.sha256(), RAW_CONTENT_TYPES.get(extension), 0, 0);
+        } catch (MediaStorageException exception) {
+            cleanupFailedCommit(local.path(), null, originalMoved ? originalTarget : null);
+            throw exception;
+        } catch (IOException exception) {
+            cleanupFailedCommit(local.path(), null, originalMoved ? originalTarget : null);
             throw MediaStorageException.storageFailed(exception);
         }
     }
@@ -157,7 +190,8 @@ public class LocalMediaStorageAdapter implements MediaStoragePort {
         }
     }
 
-    private long copyWithLimit(InputStream source, Path target, MessageDigest digest) throws IOException {
+    private long copyWithLimit(InputStream source, Path target, MessageDigest digest,
+                               long maxBytes) throws IOException {
         long size = 0;
         try (InputStream input = new DigestInputStream(source, digest);
              OutputStream output = Files.newOutputStream(target)) {
@@ -165,13 +199,36 @@ public class LocalMediaStorageAdapter implements MediaStoragePort {
             int read;
             while ((read = input.read(buffer)) >= 0) {
                 size += read;
-                if (size > MAX_BYTES) {
+                if (size > maxBytes) {
                     throw MediaStorageException.tooLarge();
                 }
                 output.write(buffer, 0, read);
             }
         }
         return size;
+    }
+
+    private String validateRawDescriptor(MediaUploadDescriptor descriptor) {
+        if (descriptor == null || descriptor.originalFilename() == null
+                || descriptor.declaredContentType() == null) {
+            throw MediaStorageException.typeUnsupported();
+        }
+        String filename = descriptor.originalFilename().trim();
+        if (filename.isEmpty() || filename.length() > 255 || filename.contains("/")
+                || filename.contains("\\") || filename.contains("..")) {
+            throw MediaStorageException.typeUnsupported();
+        }
+        int separator = filename.lastIndexOf('.');
+        if (separator <= 0 || separator == filename.length() - 1) {
+            throw MediaStorageException.typeUnsupported();
+        }
+        String extension = filename.substring(separator + 1).toLowerCase(Locale.ROOT);
+        String declared = descriptor.declaredContentType().trim().toLowerCase(Locale.ROOT);
+        String expected = RAW_CONTENT_TYPES.get(extension);
+        if (expected == null || !expected.equals(declared)) {
+            throw MediaStorageException.typeUnsupported();
+        }
+        return extension;
     }
 
     private Path resolveObjectKey(String objectKey) {
