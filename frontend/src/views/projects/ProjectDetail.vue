@@ -110,6 +110,11 @@
           <CollectionPlanList v-if="activeTab === 'collection'" :project="project" embedded />
         </el-tab-pane>
 
+        <!-- 自研硬件 -->
+        <el-tab-pane label="自研硬件" name="hardware">
+          <HardwarePanel v-if="activeTab === 'hardware'" :project="project" />
+        </el-tab-pane>
+
         <!-- 成员 -->
         <el-tab-pane label="成员" name="members">
           <div v-if="activeTab === 'members'" class="members-pane">
@@ -176,11 +181,12 @@ import AddMemberDialog from './AddMemberDialog.vue'
 import MilestonePanel from './MilestonePanel.vue'
 import TaskKanban from './TaskKanban.vue'
 import CollectionPlanList from '@/views/collection/CollectionPlanList.vue'
+import HardwarePanel from './HardwarePanel.vue'
 
 const route = useRoute()
 const router = useRouter()
 
-const TAB_NAMES = ['overview', 'milestones', 'kanban', 'collection', 'members']
+const TAB_NAMES = ['overview', 'milestones', 'kanban', 'collection', 'hardware', 'members']
 
 const project = ref(null)
 const loading = ref(false)
