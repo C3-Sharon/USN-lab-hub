@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.usn.labhub.user.mapper.StocktakeMapper">
+
+    <sql id="stocktakeColumns">
+        id, counter_id AS counterId, reviewer_id AS reviewerId, status, version,
+        review_note AS reviewNote, submitted_at AS submittedAt,
+        reviewed_at AS reviewedAt, create_time AS createTime, update_time AS updateTime
+    </sql>
+
+    <sql id="stocktakeLineColumns">
+        id, stocktake_id AS stocktakeId, batch_id AS batchId,
+        book_quantity AS bookQuantity, actual_quantity AS actualQuantity,
+        delta_quantity AS deltaQuantity, reason, book_movement_id AS bookMovementId,
+        create_time AS createTime, update_time AS updateTime
+    </sql>
+
+    <insert id="insertStocktake" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO lab_stocktake(
+            counter_id, reviewer_id, status, version, review_note,
+            submitted_at, reviewed_at
+        ) VALUES(
+            #{counterId}, #{reviewerId}, #{status}, #{version}, #{reviewNote},
+            #{submittedAt}, #{reviewedAt}
+        )
+    </insert>
+
+    <insert id="insertStocktakeLine" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO lab_stocktake_line(
+            stocktake_id, batch_id, book_quantity, actual_quantity,
+            delta_quantity, reason, book_movement_id
+        ) VALUES(
+            #{stocktakeId}, #{batchId}, #{bookQuantity}, #{actualQuantity},
+            #{deltaQuantity}, #{reason}, #{bookMovementId}
+        )
+    </insert>
+
+    <select id="selectStocktake"
+            resultType="com.usn.labhub.user.domain.entity.inventory.StocktakeRecord">
+        SELECT <include refid="stocktakeColumns"/>
+        FROM lab_stocktake WHERE id = #{id}
+    </select>
+
+    <select id="selectStocktakeForUpdate"
+            resultType="com.usn.labhub.user.domain.entity.inventory.StocktakeRecord">
+        SELECT <include refid="stocktakeColumns"/>
+        FROM lab_stocktake WHERE id = #{id} FOR UPDATE
+    </select>
+
+    <select id="selectStocktakeLines"
+            resultType="com.usn.labhub.user.domain.entity.inventory.StocktakeLineRecord">
+        SELECT <include refid="stocktakeLineColumns"/>
+        FROM lab_stocktake_line WHERE stocktake_id = #{stocktakeId}
+        ORDER BY id ASC
+    </select>
+
+</mapper>
