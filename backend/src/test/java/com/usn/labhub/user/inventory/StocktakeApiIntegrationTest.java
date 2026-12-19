@@ -18,9 +18,14 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -55,6 +60,8 @@ class StocktakeApiIntegrationTest {
 
     private Long componentId;
     private Long batchId;
+    private Long multiBatchComponentId;
+    private List<Long> multiBatchIds;
 
     @BeforeEach
     void setUp() {
@@ -292,6 +299,96 @@ class StocktakeApiIntegrationTest {
                 HttpStatus.CONFLICT, "IDEMPOTENCY_KEY_REUSED");
     }
 
+    @Test
+    void concurrentReviewPostsExactlyOnce() throws Exception {
+        seedThreeBatchFacts();
+        String keeperA = seedUser(100, "keeper001", "甲库管", 4);
+        String keeperB = seedUser(101, "keeper002", "乙库管", 4);
+        String admin = token(login("admin", "admin123"));
+        Long id = ((Number) data(post("/api/inventory-stocktakes", keeperA, idem(),
+                Map.of("lines", multiBatchIds.stream()
+                        .map(batchId -> Map.of("batchId", batchId)).toList()))).get("id")).longValue();
+        data(post("/api/inventory-stocktakes/" + id + "/submit", keeperA, idem(), quoted(0),
+                Map.of("lines", List.of(
+                        Map.of("batchId", multiBatchIds.get(0),
+                                "actualQuantity", new BigDecimal("8.000"), "reason", "短少"),
+                        Map.of("batchId", multiBatchIds.get(1),
+                                "actualQuantity", new BigDecimal("13.000"), "reason", "盈余"),
+                        Map.of("batchId", multiBatchIds.get(2),
+                                "actualQuantity", new BigDecimal("10.000"))))));
+
+        String keyB = idem();
+        String keyAdmin = idem();
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(1);
+        Future<ResponseEntity<Map>> first = pool.submit(() -> {
+            ready.await();
+            return post("/api/inventory-stocktakes/" + id + "/approve",
+                    keeperB, keyB, quoted(1), Map.of("reviewNote", "复核通过"));
+        });
+        Future<ResponseEntity<Map>> second = pool.submit(() -> {
+            ready.await();
+            return post("/api/inventory-stocktakes/" + id + "/approve",
+                    admin, keyAdmin, quoted(1), Map.of("reviewNote", "复核通过"));
+        });
+        ready.countDown();
+        ResponseEntity<Map> left = first.get();
+        ResponseEntity<Map> right = second.get();
+        pool.shutdown();
+
+        boolean leftOk = left.getStatusCode().is2xxSuccessful();
+        boolean rightOk = right.getStatusCode().is2xxSuccessful();
+        assertTrue(leftOk ^ rightOk, "exactly one concurrent approve should win");
+        ResponseEntity<Map> loser = leftOk ? right : left;
+        assertReason(loser, HttpStatus.CONFLICT, "VERSION_CONFLICT");
+
+        String winnerKey = leftOk ? keyB : keyAdmin;
+        Map<String, Object> replay = data(post("/api/inventory-stocktakes/" + id + "/approve",
+                leftOk ? keeperB : admin, winnerKey, quoted(1), Map.of("reviewNote", "复核通过")));
+        assertEquals(Boolean.TRUE, replay.get("idempotentReplay"));
+
+        Integer movements = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM lab_inventory_movement WHERE movement_type='STOCKTAKE_ADJUSTMENT'",
+                Integer.class);
+        assertEquals(2, movements);
+    }
+
+    @Test
+    void multiBatchAdjustmentKeepsRunningBalance() {
+        seedThreeBatchFacts();
+        String keeper = seedUser(100, "keeper001", "甲库管", 4);
+        String admin = token(login("admin", "admin123"));
+        Long id = ((Number) data(post("/api/inventory-stocktakes", keeper, idem(),
+                Map.of("lines", multiBatchIds.stream()
+                        .map(batchId -> Map.of("batchId", batchId)).toList()))).get("id")).longValue();
+        data(post("/api/inventory-stocktakes/" + id + "/submit", keeper, idem(), quoted(0),
+                Map.of("lines", List.of(
+                        Map.of("batchId", multiBatchIds.get(0),
+                                "actualQuantity", new BigDecimal("8.000"), "reason", "短少"),
+                        Map.of("batchId", multiBatchIds.get(1),
+                                "actualQuantity", new BigDecimal("13.000"), "reason", "盈余"),
+                        Map.of("batchId", multiBatchIds.get(2),
+                                "actualQuantity", new BigDecimal("10.000"))))));
+
+        Map<String, Object> approved = data(post("/api/inventory-stocktakes/" + id + "/approve",
+                admin, idem(), quoted(1), Map.of("reviewNote", "复点一致")));
+        assertEquals("POSTED", approved.get("status"));
+        assertEquals(3, ((List<?>) approved.get("lines")).size());
+
+        assertDecimal("8.000", jdbc.queryForObject(
+                "SELECT current_quantity FROM lab_inventory_batch WHERE id=?",
+                BigDecimal.class, multiBatchIds.get(0)));
+        assertDecimal("13.000", jdbc.queryForObject(
+                "SELECT current_quantity FROM lab_inventory_batch WHERE id=?",
+                BigDecimal.class, multiBatchIds.get(1)));
+        assertDecimal("10.000", jdbc.queryForObject(
+                "SELECT current_quantity FROM lab_inventory_batch WHERE id=?",
+                BigDecimal.class, multiBatchIds.get(2)));
+        assertDecimal("31.000", jdbc.queryForObject(
+                "SELECT on_hand_quantity FROM lab_component_inventory_balance WHERE component_id=?",
+                BigDecimal.class, multiBatchComponentId));
+    }
+
     @SuppressWarnings("unchecked")
     private Map<String, Object> firstLine(Map<String, Object> body) {
         return (Map<String, Object>) ((List<?>) body.get("lines")).get(0);
@@ -306,6 +403,89 @@ class StocktakeApiIntegrationTest {
                 "$2a$10$.D/2kDKLyVtgEABJGOO4dODj1TRUq9ZSwQ3jlAYSfbbwbR3FhLGLO");
         jdbc.update("INSERT INTO sys_user_role(user_id,role_id) VALUES(?,?)", id, roleId);
         return token(login(memberId, "admin123"));
+    }
+
+    private void seedThreeBatchFacts() {
+        jdbc.update("""
+                INSERT INTO lab_component_category(
+                    code,name,normalized_name,parent_scope_id,level,path,created_by,updated_by
+                ) VALUES('STK_MULTI','多批盘点测试','多批盘点测试',0,1,'/STK_MULTI/',1,1)
+                """);
+        Long categoryId = jdbc.queryForObject(
+                "SELECT id FROM lab_component_category WHERE code='STK_MULTI'", Long.class);
+        jdbc.update("""
+                INSERT INTO lab_component_manufacturer(code,name,normalized_name,created_by,updated_by)
+                VALUES('STK_MULTI_MFR','多批制造商','多批制造商',1,1)
+                """);
+        Long manufacturerId = jdbc.queryForObject(
+                "SELECT id FROM lab_component_manufacturer WHERE code='STK_MULTI_MFR'", Long.class);
+        jdbc.update("""
+                INSERT INTO lab_component(
+                    catalog_code,name,manufacturer_id,mpn,normalized_mpn,category_id,
+                    package_type,base_unit,status,created_by,updated_by
+                ) VALUES('STK-MULTI','多批盘点电阻',?,'STK-MULTI-R','STK-MULTI-R',?,
+                         '0603','PCS','ACTIVE',1,1)
+                """, manufacturerId, categoryId);
+        multiBatchComponentId = jdbc.queryForObject(
+                "SELECT id FROM lab_component WHERE catalog_code='STK-MULTI'", Long.class);
+        jdbc.update("""
+                INSERT INTO lab_component_inventory_balance(
+                    component_id,on_hand_quantity,unit,version,update_time
+                ) VALUES(?,30.000,'PCS',1,CURRENT_TIMESTAMP)
+                """, multiBatchComponentId);
+
+        jdbc.update("""
+                INSERT INTO lab_procurement_order(
+                    purchase_no,title,requester_id,requester_name,currency,
+                    item_subtotal,shipping_amount,discount_amount,payable_amount,
+                    status,approval_required,approval_policy_version,created_by,updated_by
+                ) VALUES('PUR-STK-MULTI','多批库存事实',1,'system','CNY',
+                         30.00,0.00,0.00,30.00,'RECEIVED',0,1,1,1)
+                """);
+        Long orderId = jdbc.queryForObject(
+                "SELECT id FROM lab_procurement_order WHERE purchase_no='PUR-STK-MULTI'", Long.class);
+        jdbc.update("""
+                INSERT INTO lab_procurement_order_line(
+                    order_id,line_no,component_id,component_name,unit,
+                    ordered_quantity,unit_price,line_subtotal,allocated_net_amount,
+                    effective_unit_cost,received_quantity,version
+                ) VALUES(?,1,?,'多批盘点电阻','PCS',30.000,1.0000,30.00,30.00,1.0000,30.000,1)
+                """, orderId, multiBatchComponentId);
+        Long orderLineId = jdbc.queryForObject(
+                "SELECT id FROM lab_procurement_order_line WHERE order_id=?",
+                Long.class, orderId);
+
+        multiBatchIds = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            String batchNo = "BAT-STK-MULTI-" + i;
+            String receiptNo = "REC-STK-MULTI-" + i;
+            jdbc.update("""
+                    INSERT INTO lab_procurement_receipt(
+                        receipt_no,order_id,status,received_at,receiver_id,receiver_name,
+                        confirmed_at,version,created_by,updated_by,active_draft_slot
+                    ) VALUES(?,?,'CONFIRMED',CURRENT_TIMESTAMP,1,'system',
+                             CURRENT_TIMESTAMP,1,1,1,NULL)
+                    """, receiptNo, orderId);
+            Long receiptId = jdbc.queryForObject(
+                    "SELECT id FROM lab_procurement_receipt WHERE receipt_no=?",
+                    Long.class, receiptNo);
+            jdbc.update("""
+                    INSERT INTO lab_procurement_receipt_line(
+                        receipt_id,order_line_id,component_id,quantity,unit,version
+                    ) VALUES(?,?,?,10.000,'PCS',1)
+                    """, receiptId, orderLineId, multiBatchComponentId);
+            Long receiptLineId = jdbc.queryForObject(
+                    "SELECT id FROM lab_procurement_receipt_line WHERE receipt_id=? "
+                            + "ORDER BY id DESC LIMIT 1", Long.class, receiptId);
+            jdbc.update("""
+                    INSERT INTO lab_inventory_batch(
+                        batch_no,component_id,source_receipt_line_id,
+                        initial_quantity,current_quantity,unit,unit_cost,status,created_by
+                    ) VALUES(?,?,?,10.000,10.000,'PCS',1.0000,'AVAILABLE',1)
+                    """, batchNo, multiBatchComponentId, receiptLineId);
+            multiBatchIds.add(jdbc.queryForObject(
+                    "SELECT id FROM lab_inventory_batch WHERE batch_no=?", Long.class, batchNo));
+        }
     }
 
     private void seedInventoryFacts() {

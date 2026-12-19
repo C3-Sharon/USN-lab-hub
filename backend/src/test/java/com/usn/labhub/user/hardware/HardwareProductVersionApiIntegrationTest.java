@@ -369,6 +369,27 @@ class HardwareProductVersionApiIntegrationTest {
         assertTrue(((List<?>) product.get("images")).isEmpty());
     }
 
+    @Test
+    void missingIdempotencyKeyReturnsInvalidParameter() {
+        String admin = token(login("admin", "admin123"));
+        Long projectId = createProject(admin);
+        long before = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM lab_hardware_product", Long.class);
+
+        ResponseEntity<Map> response = exchange(
+                "/api/projects/" + projectId + "/hardware-products",
+                HttpMethod.POST, admin,
+                Map.of("code", "CTRL-MISS", "name", "缺头控制器", "category", "控制板", "ownerId", 1),
+                null, null);
+
+        assertReason(response, HttpStatus.BAD_REQUEST, "INVALID_PARAMETER");
+        Object data = response.getBody().get("data");
+        assertTrue(data instanceof Map);
+        assertTrue(((Map<?, ?>) data).containsKey("traceId"));
+        assertEquals(before, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM lab_hardware_product", Long.class));
+    }
+
     private Long createProject(String token) {
         Map<String, Object> created = data(post("/api/projects", token,
                 Map.of("code", "HW-" + System.nanoTime(), "name", "硬件项目")));

@@ -20,6 +20,7 @@ import com.usn.labhub.user.inventory.StocktakeSupport;
 import com.usn.labhub.user.mapper.InventoryIssueMapper;
 import com.usn.labhub.user.mapper.ProcurementMapper;
 import com.usn.labhub.user.mapper.StocktakeMapper;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,6 +28,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -47,15 +49,17 @@ public class StocktakeService {
     private final ProcurementMapper procurementMapper;
     private final StocktakeAccessPolicy access;
     private final StocktakeSupport support;
+    private final Environment environment;
 
     public StocktakeService(StocktakeMapper mapper, InventoryIssueMapper inventoryIssueMapper,
                             ProcurementMapper procurementMapper, StocktakeAccessPolicy access,
-                            StocktakeSupport support) {
+                            StocktakeSupport support, Environment environment) {
         this.mapper = mapper;
         this.inventoryIssueMapper = inventoryIssueMapper;
         this.procurementMapper = procurementMapper;
         this.access = access;
         this.support = support;
+        this.environment = environment;
     }
 
     @Transactional
@@ -242,6 +246,7 @@ public class StocktakeService {
                 .collect(Collectors.toMap(InventoryIssueBatchRecord::getId, Function.identity()));
 
         LocalDateTime now = LocalDateTime.now();
+        boolean firstMovement = true;
         for (StocktakeLineRecord line : lines) {
             InventoryIssueBatchRecord batch = batchById.get(line.getBatchId());
             if (batch == null) {
@@ -293,6 +298,10 @@ public class StocktakeService {
             movement.setRequestId(movement.getMovementNo());
             procurementMapper.insertInventoryMovementTyped(movement);
             runningOnHand.put(batch.getComponentId(), after);
+            if (firstMovement) {
+                firstMovement = false;
+                failIfConfigured("AFTER_FIRST_MOVEMENT");
+            }
         }
 
         long nextVersion = header.getVersion() + 1;
@@ -350,6 +359,14 @@ public class StocktakeService {
             throw StocktakeApiException.invalidParameter("复核意见过长");
         }
         return trimmed;
+    }
+
+    private void failIfConfigured(String point) {
+        String configured = environment.getProperty("usnhub.stocktake.test-fault-point");
+        if (Arrays.asList(environment.getActiveProfiles()).contains("test")
+                && point.equals(configured)) {
+            throw StocktakeApiException.transactionFailed();
+        }
     }
 
     private List<Long> createBatchIds(StocktakeCreateDTO request) {
