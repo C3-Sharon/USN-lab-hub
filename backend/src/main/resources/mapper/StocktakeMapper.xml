@@ -54,4 +54,60 @@
         ORDER BY id ASC
     </select>
 
+    <select id="countStocktakes" resultType="long">
+        SELECT COUNT(*) FROM lab_stocktake
+        <if test="status != null">
+            WHERE status = #{status}
+        </if>
+    </select>
+
+    <select id="selectStocktakeHeaders"
+            resultType="com.usn.labhub.user.domain.entity.inventory.StocktakeRecord">
+        SELECT <include refid="stocktakeColumns"/>
+        FROM lab_stocktake
+        <if test="status != null">
+            WHERE status = #{status}
+        </if>
+        ORDER BY id DESC
+        LIMIT #{pageSize} OFFSET #{offset}
+    </select>
+
+    <select id="selectLastMovementId" resultType="java.lang.Long">
+        SELECT MAX(id) FROM lab_inventory_movement WHERE batch_id = #{batchId}
+    </select>
+
+    <update id="updateStocktakeLine">
+        UPDATE lab_stocktake_line
+        SET actual_quantity = #{actualQuantity},
+            delta_quantity = #{deltaQuantity},
+            reason = #{reason}
+        WHERE id = #{id}
+    </update>
+
+    <update id="submitStocktake">
+        UPDATE lab_stocktake
+        SET status = 'PENDING_REVIEW', version = #{version}, submitted_at = #{submittedAt}
+        WHERE id = #{id} AND version = #{expectedVersion}
+    </update>
+
+    <insert id="claimIdempotency">
+        INSERT IGNORE INTO lab_request_idempotency(
+            actor_id, operation, idempotency_key, request_digest, status, create_time, update_time
+        ) VALUES (#{actorId}, #{operation}, #{key}, #{digest}, 'PROCESSING', #{now}, #{now})
+    </insert>
+
+    <select id="selectIdempotency"
+            resultType="com.usn.labhub.user.domain.entity.experiment.IdempotencyRow">
+        SELECT request_digest AS requestDigest, status, response_json AS responseJson
+        FROM lab_request_idempotency
+        WHERE actor_id = #{actorId} AND operation = #{operation} AND idempotency_key = #{key}
+    </select>
+
+    <update id="completeIdempotency">
+        UPDATE lab_request_idempotency
+        SET status = 'COMPLETED', response_code = 200, response_json = #{responseJson}, update_time = #{now}
+        WHERE actor_id = #{actorId} AND operation = #{operation} AND idempotency_key = #{key}
+          AND status = 'PROCESSING'
+    </update>
+
 </mapper>
