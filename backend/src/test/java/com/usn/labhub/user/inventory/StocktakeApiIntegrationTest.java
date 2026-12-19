@@ -198,6 +198,86 @@ class StocktakeApiIntegrationTest {
     }
 
     @Test
+    void adminApprovesPostsAndWritesSingleAdjustment() {
+        String keeper = seedUser(100, "keeper001", "甲库管", 4);
+        String admin = token(login("admin", "admin123"));
+        Long id = ((Number) data(post("/api/inventory-stocktakes", keeper, idem(),
+                Map.of("lines", List.of(Map.of("batchId", batchId))))).get("id")).longValue();
+        data(post("/api/inventory-stocktakes/" + id + "/submit", keeper, idem(), quoted(0),
+                Map.of("lines", List.of(Map.of(
+                        "batchId", batchId,
+                        "actualQuantity", new BigDecimal("18.000"),
+                        "reason", "清点短少两件")))));
+
+        Map<String, Object> approved = data(post("/api/inventory-stocktakes/" + id + "/approve",
+                admin, idem(), quoted(1), Map.of("reviewNote", "复点一致")));
+        assertEquals("POSTED", approved.get("status"));
+        assertEquals(2L, ((Number) approved.get("version")).longValue());
+        assertEquals(1L, ((Number) approved.get("reviewerId")).longValue());
+        assertDecimal("-2.000", firstLine(approved).get("deltaQuantity"));
+
+        Integer movements = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM lab_inventory_movement WHERE movement_type='STOCKTAKE_ADJUSTMENT'",
+                Integer.class);
+        assertEquals(1, movements);
+        assertDecimal("18.000", jdbc.queryForObject(
+                "SELECT current_quantity FROM lab_inventory_batch WHERE id=?",
+                BigDecimal.class, batchId));
+        assertDecimal("18.000", jdbc.queryForObject(
+                "SELECT on_hand_quantity FROM lab_component_inventory_balance WHERE component_id=?",
+                BigDecimal.class, componentId));
+    }
+
+    @Test
+    void adminRejectsWithoutInventoryChange() {
+        String keeper = seedUser(100, "keeper001", "甲库管", 4);
+        String admin = token(login("admin", "admin123"));
+        Long id = ((Number) data(post("/api/inventory-stocktakes", keeper, idem(),
+                Map.of("lines", List.of(Map.of("batchId", batchId))))).get("id")).longValue();
+        data(post("/api/inventory-stocktakes/" + id + "/submit", keeper, idem(), quoted(0),
+                Map.of("lines", List.of(Map.of(
+                        "batchId", batchId,
+                        "actualQuantity", new BigDecimal("18.000"),
+                        "reason", "清点短少两件")))));
+
+        Map<String, Object> rejected = data(post("/api/inventory-stocktakes/" + id + "/reject",
+                admin, idem(), quoted(1), Map.of("reviewNote", "批次混放，重新盘点")));
+        assertEquals("REJECTED", rejected.get("status"));
+        assertEquals(2L, ((Number) rejected.get("version")).longValue());
+        assertEquals(1L, ((Number) rejected.get("reviewerId")).longValue());
+
+        Integer movements = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM lab_inventory_movement WHERE movement_type='STOCKTAKE_ADJUSTMENT'",
+                Integer.class);
+        assertEquals(0, movements);
+        assertDecimal("20.000", jdbc.queryForObject(
+                "SELECT current_quantity FROM lab_inventory_batch WHERE id=?",
+                BigDecimal.class, batchId));
+    }
+
+    @Test
+    void keeperCannotSelfReviewAndRejectRequiresNote() {
+        String keeper = seedUser(100, "keeper001", "甲库管", 4);
+        String admin = token(login("admin", "admin123"));
+        Long id = ((Number) data(post("/api/inventory-stocktakes", keeper, idem(),
+                Map.of("lines", List.of(Map.of("batchId", batchId))))).get("id")).longValue();
+        Map<String, Object> lines = Map.of("lines", List.of(Map.of(
+                "batchId", batchId, "actualQuantity", new BigDecimal("18.000"),
+                "reason", "短少")));
+        data(post("/api/inventory-stocktakes/" + id + "/submit", keeper, idem(), quoted(0), lines));
+
+        assertReason(post("/api/inventory-stocktakes/" + id + "/approve",
+                        keeper, idem(), quoted(1), Map.of("reviewNote", "复点一致")),
+                HttpStatus.FORBIDDEN, "STOCKTAKE_SELF_REVIEW");
+        assertReason(post("/api/inventory-stocktakes/" + id + "/reject",
+                        admin, idem(), quoted(1), Map.of("reviewNote", " ")),
+                HttpStatus.BAD_REQUEST, "INVALID_PARAMETER");
+        assertReason(post("/api/inventory-stocktakes/" + id + "/reject",
+                        admin, idem(), quoted(0), Map.of("reviewNote", "重新盘点")),
+                HttpStatus.CONFLICT, "VERSION_CONFLICT");
+    }
+
+    @Test
     void createReplaysAndRejectsKeyReuse() {
         String keeper = seedUser(100, "keeper001", "甲库管", 4);
         Map<String, Object> body = Map.of("lines", List.of(Map.of("batchId", batchId)));

@@ -54,6 +54,13 @@
         ORDER BY id ASC
     </select>
 
+    <select id="selectStocktakeLinesForUpdate"
+            resultType="com.usn.labhub.user.domain.entity.inventory.StocktakeLineRecord">
+        SELECT <include refid="stocktakeLineColumns"/>
+        FROM lab_stocktake_line WHERE stocktake_id = #{stocktakeId}
+        ORDER BY id ASC FOR UPDATE
+    </select>
+
     <select id="countStocktakes" resultType="long">
         SELECT COUNT(*) FROM lab_stocktake
         <if test="status != null">
@@ -88,6 +95,28 @@
         UPDATE lab_stocktake
         SET status = 'PENDING_REVIEW', version = #{version}, submitted_at = #{submittedAt}
         WHERE id = #{id} AND version = #{expectedVersion}
+    </update>
+
+    <update id="reviewStocktake">
+        UPDATE lab_stocktake
+        SET status = #{status}, version = #{version}, reviewer_id = #{reviewerId},
+            review_note = #{reviewNote}, reviewed_at = #{reviewedAt}
+        WHERE id = #{id} AND version = #{expectedVersion} AND status = 'PENDING_REVIEW'
+    </update>
+
+    <update id="adjustBatchCurrent">
+        UPDATE lab_inventory_batch
+        SET current_quantity = current_quantity + #{delta}
+        WHERE id = #{batchId}
+          AND current_quantity + #{delta} &gt;= reserved_quantity
+    </update>
+
+    <update id="adjustOnHand">
+        UPDATE lab_component_inventory_balance
+        SET on_hand_quantity = on_hand_quantity + #{delta},
+            version = version + 1, update_time = #{now}
+        WHERE component_id = #{componentId}
+          AND on_hand_quantity + #{delta} &gt;= reserved_quantity
     </update>
 
     <insert id="claimIdempotency">

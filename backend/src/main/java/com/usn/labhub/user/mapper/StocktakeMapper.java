@@ -6,6 +6,7 @@ import com.usn.labhub.user.domain.entity.experiment.IdempotencyRow;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -21,6 +22,9 @@ public interface StocktakeMapper {
 
     List<StocktakeLineRecord> selectStocktakeLines(@Param("stocktakeId") Long stocktakeId);
 
+    List<StocktakeLineRecord> selectStocktakeLinesForUpdate(
+            @Param("stocktakeId") Long stocktakeId);
+
     long countStocktakes(@Param("status") String status);
 
     List<StocktakeRecord> selectStocktakeHeaders(@Param("status") String status,
@@ -34,6 +38,19 @@ public interface StocktakeMapper {
     int submitStocktake(@Param("id") Long id, @Param("expectedVersion") Long expectedVersion,
                         @Param("version") Long version,
                         @Param("submittedAt") LocalDateTime submittedAt);
+
+    int reviewStocktake(@Param("id") Long id, @Param("expectedVersion") Long expectedVersion,
+                        @Param("version") Long version, @Param("status") String status,
+                        @Param("reviewerId") Long reviewerId,
+                        @Param("reviewNote") String reviewNote,
+                        @Param("reviewedAt") LocalDateTime reviewedAt);
+
+    int adjustBatchCurrent(@Param("batchId") Long batchId,
+                           @Param("delta") BigDecimal delta);
+
+    int adjustOnHand(@Param("componentId") Long componentId,
+                     @Param("delta") BigDecimal delta,
+                     @Param("now") LocalDateTime now);
 
     int claimIdempotency(@Param("actorId") Long actorId, @Param("operation") String operation,
                          @Param("key") String key, @Param("digest") String digest,

@@ -34,6 +34,16 @@ public class StocktakeAccessPolicy {
         }
     }
 
+    public void requireReview(StocktakeRecord stocktake) {
+        if (userId().equals(stocktake.getCounterId())) {
+            throw StocktakeApiException.selfReview();
+        }
+        if (!UserContext.getRoles().contains("STOCK_KEEPER")
+                && !UserContext.getRoles().contains("SYSTEM_ADMIN")) {
+            throw StocktakeApiException.operationDenied();
+        }
+    }
+
     public boolean canRead() {
         return UserContext.getRoles().contains("STOCK_KEEPER")
                 || UserContext.getRoles().contains("SYSTEM_ADMIN");

@@ -2,11 +2,14 @@ package com.usn.labhub.user.service;
 
 import com.usn.labhub.user.domain.dto.inventory.StocktakeCreateDTO;
 import com.usn.labhub.user.domain.dto.inventory.StocktakeLineCreateDTO;
+import com.usn.labhub.user.domain.dto.inventory.StocktakeReviewDTO;
 import com.usn.labhub.user.domain.dto.inventory.StocktakeSubmitDTO;
 import com.usn.labhub.user.domain.dto.inventory.StocktakeSubmitLineDTO;
 import com.usn.labhub.user.domain.entity.inventory.InventoryIssueBatchRecord;
 import com.usn.labhub.user.domain.entity.inventory.StocktakeLineRecord;
 import com.usn.labhub.user.domain.entity.inventory.StocktakeRecord;
+import com.usn.labhub.user.domain.entity.procurement.InventoryBalanceRecord;
+import com.usn.labhub.user.domain.entity.procurement.InventoryMovementRecord;
 import com.usn.labhub.user.domain.vo.inventory.StocktakeDetailVO;
 import com.usn.labhub.user.domain.vo.inventory.StocktakeHeaderVO;
 import com.usn.labhub.user.domain.vo.inventory.StocktakeLineVO;
@@ -15,16 +18,21 @@ import com.usn.labhub.user.inventory.StocktakeAccessPolicy;
 import com.usn.labhub.user.inventory.StocktakeApiException;
 import com.usn.labhub.user.inventory.StocktakeSupport;
 import com.usn.labhub.user.mapper.InventoryIssueMapper;
+import com.usn.labhub.user.mapper.ProcurementMapper;
 import com.usn.labhub.user.mapper.StocktakeMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -36,13 +44,16 @@ public class StocktakeService {
 
     private final StocktakeMapper mapper;
     private final InventoryIssueMapper inventoryIssueMapper;
+    private final ProcurementMapper procurementMapper;
     private final StocktakeAccessPolicy access;
     private final StocktakeSupport support;
 
     public StocktakeService(StocktakeMapper mapper, InventoryIssueMapper inventoryIssueMapper,
-                            StocktakeAccessPolicy access, StocktakeSupport support) {
+                            ProcurementMapper procurementMapper, StocktakeAccessPolicy access,
+                            StocktakeSupport support) {
         this.mapper = mapper;
         this.inventoryIssueMapper = inventoryIssueMapper;
+        this.procurementMapper = procurementMapper;
         this.access = access;
         this.support = support;
     }
@@ -83,6 +94,20 @@ public class StocktakeService {
                                       StocktakeSubmitDTO request) {
         return support.idempotent("POST:/api/inventory-stocktakes/" + id + "/submit",
                 idempotencyKey, request, () -> submitValue(id, ifMatch, request));
+    }
+
+    @Transactional
+    public Map<String, Object> approve(String idempotencyKey, String ifMatch, Long id,
+                                       StocktakeReviewDTO request) {
+        return support.idempotent("POST:/api/inventory-stocktakes/" + id + "/approve",
+                idempotencyKey, request, () -> approveValue(id, ifMatch, request));
+    }
+
+    @Transactional
+    public Map<String, Object> reject(String idempotencyKey, String ifMatch, Long id,
+                                      StocktakeReviewDTO request) {
+        return support.idempotent("POST:/api/inventory-stocktakes/" + id + "/reject",
+                idempotencyKey, request, () -> rejectValue(id, ifMatch, request));
     }
 
     private StocktakeDetailVO createValue(StocktakeCreateDTO request) {
@@ -168,6 +193,163 @@ public class StocktakeService {
         header.setVersion(nextVersion);
         header.setSubmittedAt(now);
         return toDetail(header, existing);
+    }
+
+    private StocktakeDetailVO approveValue(Long id, String ifMatch, StocktakeReviewDTO request) {
+        StocktakeRecord header = mapper.selectStocktakeForUpdate(id);
+        if (header == null) {
+            throw StocktakeApiException.notFound();
+        }
+        access.requireReview(header);
+        support.requireIfMatch(ifMatch, header.getVersion());
+        requirePendingReview(header);
+        String reviewNote = normalizeReviewNote(request == null ? null : request.reviewNote(), false);
+
+        List<StocktakeLineRecord> lines = mapper.selectStocktakeLinesForUpdate(id);
+        if (lines.isEmpty()) {
+            throw StocktakeApiException.stateConflict();
+        }
+        List<Long> batchIds = lines.stream()
+                .map(StocktakeLineRecord::getBatchId)
+                .distinct().sorted().toList();
+        List<InventoryIssueBatchRecord> batchFacts = inventoryIssueMapper.selectBatchesByIds(batchIds);
+        if (batchFacts.size() != batchIds.size()) {
+            throw StocktakeApiException.batchNotFound();
+        }
+        List<InventoryIssueBatchRecord> orderedFacts = batchFacts.stream()
+                .sorted(Comparator.comparing(InventoryIssueBatchRecord::getComponentId)
+                        .thenComparing(InventoryIssueBatchRecord::getId))
+                .toList();
+        List<Long> componentIds = orderedFacts.stream()
+                .map(InventoryIssueBatchRecord::getComponentId)
+                .distinct().toList();
+        List<InventoryBalanceRecord> balances =
+                procurementMapper.selectInventoryBalancesForUpdate(componentIds);
+        if (balances.size() != componentIds.size()) {
+            throw StocktakeApiException.transactionFailed();
+        }
+        Map<Long, BigDecimal> runningOnHand = new HashMap<>();
+        for (InventoryBalanceRecord balance : balances) {
+            runningOnHand.put(balance.getComponentId(), balance.getOnHandQuantity());
+        }
+
+        List<InventoryIssueBatchRecord> lockedBatches =
+                inventoryIssueMapper.selectBatchesForUpdateByIdsOrdered(batchIds);
+        if (lockedBatches.size() != batchIds.size()) {
+            throw StocktakeApiException.batchNotFound();
+        }
+        Map<Long, InventoryIssueBatchRecord> batchById = lockedBatches.stream()
+                .collect(Collectors.toMap(InventoryIssueBatchRecord::getId, Function.identity()));
+
+        LocalDateTime now = LocalDateTime.now();
+        for (StocktakeLineRecord line : lines) {
+            InventoryIssueBatchRecord batch = batchById.get(line.getBatchId());
+            if (batch == null) {
+                throw StocktakeApiException.batchNotFound();
+            }
+            BigDecimal actual = line.getActualQuantity();
+            if (actual == null || actual.signum() < 0 || actual.scale() > 3) {
+                throw StocktakeApiException.invalidParameter("实盘数量非法");
+            }
+            if (batch.getReservedQuantity() != null
+                    && actual.compareTo(batch.getReservedQuantity()) < 0) {
+                throw StocktakeApiException.insufficientStock();
+            }
+            if (batch.getCurrentQuantity() == null
+                    || batch.getCurrentQuantity().compareTo(line.getBookQuantity()) != 0
+                    || !Objects.equals(mapper.selectLastMovementId(line.getBatchId()),
+                    line.getBookMovementId())) {
+                throw StocktakeApiException.bookChanged();
+            }
+
+            BigDecimal delta = actual.subtract(line.getBookQuantity());
+            if (delta.signum() == 0) {
+                continue;
+            }
+            BigDecimal before = runningOnHand.get(batch.getComponentId());
+            BigDecimal after = before.add(delta).setScale(3, RoundingMode.UNNECESSARY);
+            if (mapper.adjustBatchCurrent(batch.getId(), delta) != 1) {
+                throw StocktakeApiException.insufficientStock();
+            }
+            if (mapper.adjustOnHand(batch.getComponentId(), delta, now) != 1) {
+                throw StocktakeApiException.transactionFailed();
+            }
+
+            InventoryMovementRecord movement = new InventoryMovementRecord();
+            movement.setMovementNo("STK-" + header.getId() + "-" + line.getId());
+            movement.setMovementType("STOCKTAKE_ADJUSTMENT");
+            movement.setComponentId(batch.getComponentId());
+            movement.setBatchId(batch.getId());
+            movement.setSourceType("STOCKTAKE");
+            movement.setSourceId(header.getId());
+            movement.setQuantityDelta(delta);
+            movement.setBalanceBefore(before);
+            movement.setBalanceAfter(after);
+            movement.setUnit(batch.getUnit());
+            movement.setUnitCost(batch.getUnitCost());
+            movement.setReason(line.getReason());
+            movement.setOperatorId(access.userId());
+            movement.setOccurredAt(now);
+            movement.setRequestId(movement.getMovementNo());
+            procurementMapper.insertInventoryMovementTyped(movement);
+            runningOnHand.put(batch.getComponentId(), after);
+        }
+
+        long nextVersion = header.getVersion() + 1;
+        if (mapper.reviewStocktake(id, header.getVersion(), nextVersion, "POSTED",
+                access.userId(), reviewNote, now) != 1) {
+            throw StocktakeApiException.concurrentConflict();
+        }
+        header.setStatus("POSTED");
+        header.setVersion(nextVersion);
+        header.setReviewerId(access.userId());
+        header.setReviewNote(reviewNote);
+        header.setReviewedAt(now);
+        return toDetail(header, lines);
+    }
+
+    private StocktakeDetailVO rejectValue(Long id, String ifMatch, StocktakeReviewDTO request) {
+        StocktakeRecord header = mapper.selectStocktakeForUpdate(id);
+        if (header == null) {
+            throw StocktakeApiException.notFound();
+        }
+        access.requireReview(header);
+        support.requireIfMatch(ifMatch, header.getVersion());
+        requirePendingReview(header);
+        String reviewNote = normalizeReviewNote(request == null ? null : request.reviewNote(), true);
+
+        List<StocktakeLineRecord> lines = mapper.selectStocktakeLines(id);
+        long nextVersion = header.getVersion() + 1;
+        if (mapper.reviewStocktake(id, header.getVersion(), nextVersion, "REJECTED",
+                access.userId(), reviewNote, LocalDateTime.now()) != 1) {
+            throw StocktakeApiException.concurrentConflict();
+        }
+        header.setStatus("REJECTED");
+        header.setVersion(nextVersion);
+        header.setReviewerId(access.userId());
+        header.setReviewNote(reviewNote);
+        header.setReviewedAt(LocalDateTime.now());
+        return toDetail(header, lines);
+    }
+
+    private void requirePendingReview(StocktakeRecord header) {
+        if (!"PENDING_REVIEW".equals(header.getStatus())) {
+            throw StocktakeApiException.stateConflict();
+        }
+    }
+
+    private String normalizeReviewNote(String value, boolean required) {
+        String trimmed = value == null ? null : value.trim();
+        if (trimmed == null || trimmed.isEmpty()) {
+            if (required) {
+                throw StocktakeApiException.invalidParameter("驳回必须填写复核意见");
+            }
+            return null;
+        }
+        if (trimmed.length() > 500) {
+            throw StocktakeApiException.invalidParameter("复核意见过长");
+        }
+        return trimmed;
     }
 
     private List<Long> createBatchIds(StocktakeCreateDTO request) {
