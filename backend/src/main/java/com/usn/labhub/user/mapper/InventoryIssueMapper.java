@@ -65,6 +65,9 @@ public interface InventoryIssueMapper {
     List<InventoryIssueBatchRecord> selectBatchesForUpdateByIds(
             @Param("batchIds") List<Long> batchIds);
 
+    List<InventoryIssueBatchRecord> selectBatchesForUpdateByIdsOrdered(
+            @Param("batchIds") List<Long> batchIds);
+
     LocalDateTime selectCurrentTimestamp();
 
     int submitRequest(@Param("id") Long id, @Param("version") Integer version,

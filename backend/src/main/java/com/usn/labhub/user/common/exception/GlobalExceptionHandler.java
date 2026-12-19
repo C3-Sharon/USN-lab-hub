@@ -4,8 +4,10 @@ import com.usn.labhub.user.common.auth.AuthException;
 import com.usn.labhub.user.common.result.Result;
 import com.usn.labhub.user.service.iot.IotApiException;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import java.util.Map;
@@ -27,6 +29,13 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(IotApiException.class)
     public Result<String> handleIotApiException(IotApiException e) {
         return Result.error(e.getCode(), e.getMessage());
+    }
+
+    @ExceptionHandler(MissingRequestHeaderException.class)
+    public ResponseEntity<Result<Object>> handleMissingRequestHeader(MissingRequestHeaderException e) {
+        Result<Object> result = Result.error(400, "参数错误", "INVALID_PARAMETER");
+        result.setData(Map.of("traceId", UUID.randomUUID().toString()));
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(result);
     }
 
     /**

@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.usn.labhub.user.mapper.StocktakeMapper">
+
+    <sql id="stocktakeColumns">
+        id, counter_id AS counterId, reviewer_id AS reviewerId, status, version,
+        review_note AS reviewNote, submitted_at AS submittedAt,
+        reviewed_at AS reviewedAt, create_time AS createTime, update_time AS updateTime
+    </sql>
+
+    <sql id="stocktakeLineColumns">
+        id, stocktake_id AS stocktakeId, batch_id AS batchId,
+        book_quantity AS bookQuantity, actual_quantity AS actualQuantity,
+        delta_quantity AS deltaQuantity, reason, book_movement_id AS bookMovementId,
+        create_time AS createTime, update_time AS updateTime
+    </sql>
+
+    <insert id="insertStocktake" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO lab_stocktake(
+            counter_id, reviewer_id, status, version, review_note,
+            submitted_at, reviewed_at
+        ) VALUES(
+            #{counterId}, #{reviewerId}, #{status}, #{version}, #{reviewNote},
+            #{submittedAt}, #{reviewedAt}
+        )
+    </insert>
+
+    <insert id="insertStocktakeLine" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO lab_stocktake_line(
+            stocktake_id, batch_id, book_quantity, actual_quantity,
+            delta_quantity, reason, book_movement_id
+        ) VALUES(
+            #{stocktakeId}, #{batchId}, #{bookQuantity}, #{actualQuantity},
+            #{deltaQuantity}, #{reason}, #{bookMovementId}
+        )
+    </insert>
+
+    <select id="selectStocktake"
+            resultType="com.usn.labhub.user.domain.entity.inventory.StocktakeRecord">
+        SELECT <include refid="stocktakeColumns"/>
+        FROM lab_stocktake WHERE id = #{id}
+    </select>
+
+    <select id="selectStocktakeForUpdate"
+            resultType="com.usn.labhub.user.domain.entity.inventory.StocktakeRecord">
+        SELECT <include refid="stocktakeColumns"/>
+        FROM lab_stocktake WHERE id = #{id} FOR UPDATE
+    </select>
+
+    <select id="selectStocktakeLines"
+            resultType="com.usn.labhub.user.domain.entity.inventory.StocktakeLineRecord">
+        SELECT <include refid="stocktakeLineColumns"/>
+        FROM lab_stocktake_line WHERE stocktake_id = #{stocktakeId}
+        ORDER BY id ASC
+    </select>
+
+    <select id="selectStocktakeLinesForUpdate"
+            resultType="com.usn.labhub.user.domain.entity.inventory.StocktakeLineRecord">
+        SELECT <include refid="stocktakeLineColumns"/>
+        FROM lab_stocktake_line WHERE stocktake_id = #{stocktakeId}
+        ORDER BY id ASC FOR UPDATE
+    </select>
+
+    <select id="countStocktakes" resultType="long">
+        SELECT COUNT(*) FROM lab_stocktake
+        <if test="status != null">
+            WHERE status = #{status}
+        </if>
+    </select>
+
+    <select id="selectStocktakeHeaders"
+            resultType="com.usn.labhub.user.domain.entity.inventory.StocktakeRecord">
+        SELECT <include refid="stocktakeColumns"/>
+        FROM lab_stocktake
+        <if test="status != null">
+            WHERE status = #{status}
+        </if>
+        ORDER BY id DESC
+        LIMIT #{pageSize} OFFSET #{offset}
+    </select>
+
+    <select id="selectLastMovementId" resultType="java.lang.Long">
+        SELECT MAX(id) FROM lab_inventory_movement WHERE batch_id = #{batchId}
+    </select>
+
+    <update id="updateStocktakeLine">
+        UPDATE lab_stocktake_line
+        SET actual_quantity = #{actualQuantity},
+            delta_quantity = #{deltaQuantity},
+            reason = #{reason}
+        WHERE id = #{id}
+    </update>
+
+    <update id="submitStocktake">
+        UPDATE lab_stocktake
+        SET status = 'PENDING_REVIEW', version = #{version}, submitted_at = #{submittedAt}
+        WHERE id = #{id} AND version = #{expectedVersion}
+    </update>
+
+    <update id="reviewStocktake">
+        UPDATE lab_stocktake
+        SET status = #{status}, version = #{version}, reviewer_id = #{reviewerId},
+            review_note = #{reviewNote}, reviewed_at = #{reviewedAt}
+        WHERE id = #{id} AND version = #{expectedVersion} AND status = 'PENDING_REVIEW'
+    </update>
+
+    <update id="adjustBatchCurrent">
+        UPDATE lab_inventory_batch
+        SET current_quantity = current_quantity + #{delta}
+        WHERE id = #{batchId}
+          AND current_quantity + #{delta} &gt;= reserved_quantity
+    </update>
+
+    <update id="adjustOnHand">
+        UPDATE lab_component_inventory_balance
+        SET on_hand_quantity = on_hand_quantity + #{delta},
+            version = version + 1, update_time = #{now}
+        WHERE component_id = #{componentId}
+          AND on_hand_quantity + #{delta} &gt;= reserved_quantity
+    </update>
+
+    <insert id="claimIdempotency">
+        INSERT IGNORE INTO lab_request_idempotency(
+            actor_id, operation, idempotency_key, request_digest, status, create_time, update_time
+        ) VALUES (#{actorId}, #{operation}, #{key}, #{digest}, 'PROCESSING', #{now}, #{now})
+    </insert>
+
+    <select id="selectIdempotency"
+            resultType="com.usn.labhub.user.domain.entity.experiment.IdempotencyRow">
+        SELECT request_digest AS requestDigest, status, response_json AS responseJson
+        FROM lab_request_idempotency
+        WHERE actor_id = #{actorId} AND operation = #{operation} AND idempotency_key = #{key}
+    </select>
+
+    <update id="completeIdempotency">
+        UPDATE lab_request_idempotency
+        SET status = 'COMPLETED', response_code = 200, response_json = #{responseJson}, update_time = #{now}
+        WHERE actor_id = #{actorId} AND operation = #{operation} AND idempotency_key = #{key}
+          AND status = 'PROCESSING'
+    </update>
+
+</mapper>

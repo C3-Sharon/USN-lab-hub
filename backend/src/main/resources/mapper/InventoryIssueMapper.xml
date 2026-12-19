@@ -125,6 +125,18 @@
         ORDER BY id ASC FOR UPDATE
     </select>
 
+    <select id="selectBatchesForUpdateByIdsOrdered"
+            resultType="com.usn.labhub.user.domain.entity.inventory.InventoryIssueBatchRecord">
+        SELECT id, batch_no AS batchNo, component_id AS componentId,
+               current_quantity AS currentQuantity, reserved_quantity AS reservedQuantity,
+               unit_cost AS unitCost, unit, expiry_date AS expiryDate,
+               create_time AS createTime, status
+        FROM lab_inventory_batch
+        WHERE id IN
+        <foreach collection="batchIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ORDER BY component_id ASC, id ASC FOR UPDATE
+    </select>
+
     <select id="selectCurrentTimestamp" resultType="java.time.LocalDateTime">
         SELECT CURRENT_TIMESTAMP
     </select>
