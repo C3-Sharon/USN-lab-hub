@@ -150,6 +150,7 @@ const pageSubtitle = computed(() => {
     return '元器件型号、规格快照、图片占位、分类与制造商'
   }
   if (route.path.startsWith('/procurement')) return '采购单、分批到货、库存批次与审批策略'
+  if (route.path.startsWith('/inventory/stocktakes')) return '资源盘点录入、独立双签复核与差异调整入账'
   if (route.path.startsWith('/inventory')) return '库存领用、预占审批、发放退回与受控库存流水'
   if (route.path.startsWith('/assets') || route.path.startsWith('/asset-')) {
     return '独立编号资产、借用交接、归还验收与维护记录'
@@ -236,6 +237,7 @@ const menuItems = computed(() => {
         { index: '/inventory/issue-approvals', title: '待审批', icon: ICON.command, roles: [ROLE.SYSTEM_ADMIN, ROLE.TEACHER] },
         { index: '/inventory/fulfillments', title: '发放队列', icon: ICON.procurement, roles: [ROLE.SYSTEM_ADMIN, ROLE.STOCK_KEEPER] },
         { index: '/inventory/movements', title: '库存流水', icon: ICON.record, roles: [ROLE.SYSTEM_ADMIN, ROLE.TEACHER, ROLE.STOCK_KEEPER, ROLE.MEMBER] },
+        { index: '/inventory/stocktakes', title: '资源盘点', icon: ICON.procurement, roles: [ROLE.SYSTEM_ADMIN, ROLE.STOCK_KEEPER] },
         { index: '/inventory/issue-settings', title: '领用策略', icon: ICON.command, roles: [ROLE.SYSTEM_ADMIN] }
       ]
     },

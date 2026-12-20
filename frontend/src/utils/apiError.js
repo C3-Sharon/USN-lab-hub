@@ -618,6 +618,79 @@ export function isIssuePolicyInvalid(err) {
   return ['ISSUE_POLICY_INVALID', 'ISSUE_POLICY_OVERRIDE_INVALID'].includes(reason)
 }
 
+// ========== 资源盘点域错误码（INVENTORY_ISSUANCE_API.md D11 §HTTP） ==========
+
+/** 盘点单不存在或不可见（404） */
+export function isStocktakeNotFound(err) {
+  const { code, reason } = normalizeApiError(err)
+  return code === 404 || reason === 'STOCKTAKE_NOT_FOUND'
+}
+
+/** 建单批次不存在或不可见（404） */
+export function isStocktakeBatchNotFound(err) {
+  return isReason(err, 'INVENTORY_BATCH_NOT_FOUND')
+}
+
+/** 角色不符或他人提交（403） */
+export function isStocktakeOperationDenied(err) {
+  const { code, reason } = normalizeApiError(err)
+  return code === 403 || reason === 'STOCKTAKE_OPERATION_DENIED'
+}
+
+/** 自审代签（403）：复核人即盘点人 */
+export function isStocktakeSelfReview(err) {
+  return isReason(err, 'STOCKTAKE_SELF_REVIEW')
+}
+
+/** 实盘低于批次预占（409） */
+export function isStocktakeInsufficientStock(err) {
+  return isReason(err, 'INVENTORY_INSUFFICIENT_STOCK')
+}
+
+/** 账面快照失效（409）：需按最新账面驳回重盘 */
+export function isStocktakeBookChanged(err) {
+  return isReason(err, 'STOCKTAKE_BOOK_CHANGED')
+}
+
+/** 旧版本（409）：乐观锁，刷新后人工确认再操作 */
+export function isStocktakeVersionConflict(err) {
+  return isReason(err, 'VERSION_CONFLICT')
+}
+
+/** 当前状态下动作非法（409） */
+export function isStocktakeStateConflict(err) {
+  return isReason(err, 'STOCKTAKE_STATE_CONFLICT')
+}
+
+/** 条件更新失败并发冲突（409） */
+export function isStocktakeConcurrentConflict(err) {
+  return isReason(err, 'INVENTORY_CONCURRENT_CONFLICT')
+}
+
+/** 入账事务异常已回滚（500）；快照不变，同键可重试一次 */
+export function isStocktakeTransactionFailed(err) {
+  return isReason(err, 'STOCKTAKE_TRANSACTION_FAILED')
+}
+
+/** 同键异请求（409） */
+export function isStocktakeIdempotencyReused(err) {
+  return isReason(err, 'IDEMPOTENCY_KEY_REUSED')
+}
+
+/**
+ * 盘点写操作失败后的统一可操作提示。
+ * 返回 true 表示已由页面/拦截器处理（页面据此决定是否停止）。
+ * 页面拿到后应先刷新单据，再由人工确认是否用原幂等键重试。
+ */
+export function isStocktakeRefreshableConflict(err) {
+  return (
+    isStocktakeVersionConflict(err) ||
+    isStocktakeBookChanged(err) ||
+    isStocktakeConcurrentConflict(err) ||
+    isStocktakeTransactionFailed(err)
+  )
+}
+
 // ========== 实验室资产借用与维护域错误码（ASSET_LOAN_MAINTENANCE_API.md §10.4） ==========
 
 const ASSET_NOT_FOUND_REASONS = [

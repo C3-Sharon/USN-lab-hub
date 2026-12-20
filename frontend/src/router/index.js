@@ -45,6 +45,9 @@ import InventoryIssueApprovals from '@/views/inventory/InventoryIssueApprovals.v
 import InventoryFulfillments from '@/views/inventory/InventoryFulfillments.vue'
 import InventoryMovements from '@/views/inventory/InventoryMovements.vue'
 import InventoryIssueSettings from '@/views/inventory/InventoryIssueSettings.vue'
+import StocktakeList from '@/views/inventory/StocktakeList.vue'
+import StocktakeDetail from '@/views/inventory/StocktakeDetail.vue'
+import StocktakeEditor from '@/views/inventory/StocktakeEditor.vue'
 import AssetList from '@/views/assets/AssetList.vue'
 import AssetDetail from '@/views/assets/AssetDetail.vue'
 import AssetEditor from '@/views/assets/AssetEditor.vue'
@@ -379,6 +382,30 @@ const routes = [
         name: 'InventoryIssueSettings',
         component: InventoryIssueSettings,
         meta: { title: '领用审批策略', roles: [ROLE.SYSTEM_ADMIN] }
+      },
+      {
+        path: 'inventory/stocktakes',
+        name: 'StocktakeList',
+        component: StocktakeList,
+        meta: { title: '资源盘点', roles: [ROLE.SYSTEM_ADMIN, ROLE.STOCK_KEEPER] }
+      },
+      {
+        path: 'inventory/stocktakes/new',
+        name: 'StocktakeCreate',
+        component: StocktakeEditor,
+        meta: { title: '新建盘点', roles: [ROLE.STOCK_KEEPER] }
+      },
+      {
+        path: 'inventory/stocktakes/:id/edit',
+        name: 'StocktakeEdit',
+        component: StocktakeEditor,
+        meta: { title: '实盘录入', roles: [ROLE.SYSTEM_ADMIN, ROLE.STOCK_KEEPER] }
+      },
+      {
+        path: 'inventory/stocktakes/:id',
+        name: 'StocktakeDetail',
+        component: StocktakeDetail,
+        meta: { title: '盘点单详情', roles: [ROLE.SYSTEM_ADMIN, ROLE.STOCK_KEEPER] }
       },
       {
         path: 'assets',
