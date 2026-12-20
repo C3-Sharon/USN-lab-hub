@@ -1,0 +1,23 @@
+{
+  "apiErrors": [],
+  "consoleErrors": [
+    "keeper Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "shots": [
+    "01-list-keeper.png",
+    "02-create-draft.png",
+    "03-pending-detail-keeper.png",
+    "04-pending-detail-admin.png",
+    "05-posted-detail-admin.png",
+    "list-1440x900.png",
+    "detail-1440x900.png",
+    "list-1280x800.png",
+    "detail-1280x800.png",
+    "list-390x844.png",
+    "detail-390x844.png"
+  ],
+  "steps": [
+    "created+submitted: http://127.0.0.1:5173/inventory/stocktakes/23",
+    "approved by admin"
+  ]
+}
