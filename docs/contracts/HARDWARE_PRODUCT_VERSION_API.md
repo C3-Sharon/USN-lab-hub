@@ -55,7 +55,7 @@ P = /api/projects/{projectId}，H = P/hardware-products/{productId}，V = H/vers
 
 沿用 [媒体基线](COMPONENT_CATALOG_MEDIA_API.md) 的本地单实例端口、校验、去重与对象 ACL。产品图至多 5 张 JPEG/PNG，每张 ≤5 MiB。返回 { "mediaId":51,"role":"PRIMARY","sortOrder":0 }，首图 PRIMARY，其余 GALLERY，按上传顺序，删主图按最小 sortOrder 补位，无图按产品状态固定占位。替换用新 ID，旧图软删 DELETED。
 
-版本附件示例 { "mediaId":61,"kind":"PCB","fileName":"board.pdf","sizeBytes":2048,"sha256":"<64位小写十六进制>" }。kind 必填 SCHEMATIC/PCB（PDF）、FIRMWARE（BIN）、PLACEMENT（UTF-8 CSV）、IMAGE（JPEG/PNG，含正反面、结构及演进图）。文件名 string ≤255 字符，大小正 long 字节，哈希由服务端计算。图片沿用 5 MiB，其他 ≤20 MiB，校验扩展名与内容，固件仅作不执行的二进制。新增类型只限版本附件。
+版本附件示例 { "mediaId":61,"kind":"PCB","fileName":"board.pdf","sizeBytes":2048,"sha256":"<64位小写十六进制>" }。kind 必填 SCHEMATIC/PCB（PDF）、FIRMWARE（BIN）、PLACEMENT（UTF-8 CSV）、IMAGE（JPEG/PNG，含正反面、结构及演进图）。文件名 string ≤255 字符，大小正 long 字节，哈希由服务端计算。图片沿用 5 MiB，其他 ≤20 MiB，校验扩展名与内容，固件仅作不执行的二进制。W51 增加 GERBER、STENCIL（仅单文件 .gbr，ASCII RS-274X，≤20 MiB，校验格式与结束标记，拒绝压缩包及可执行内容）。新增类型只限版本附件。
 
 发布原子固定 READY 清单、mediaId、对象版本及 SHA-256。草稿替换先软删再新传，发布或废弃后所有入口禁止覆盖、解绑、软删和清理被引用原件。去重只共享底层内容，各对象独立授权。下载校验失败报错，不回退新文件。禁止暴露路径、对象键或签名地址。
 
@@ -70,3 +70,5 @@ P = /api/projects/{projectId}，H = P/hardware-products/{productId}，V = H/vers
 3. POST P/hardware-versions {"hardwareVersionId":31}，列表恰有一条。重放同键不增加，换键重复 409 DUPLICATE。其他项目不得出现在选择器。
 4. 在合法 W43 保存体加入 "hardwareVersionId":31，重读修订仍为 31，可打开原附件。废弃后历史仍可查，新记录绑定返回 409 VERSION_UNAVAILABLE。另取旧文本 V1.0，迁移后 ID 仍为空，人工选用有效关联才写 FK。
 5. 未登录 401，OBSERVER 发布 403，无可见性或路径错配 404，缺字段、缺写请求头或格式错误 400，重复编号或同对象重复文件 409 DUPLICATE，非法流转或归档写 409 IMMUTABLE，未关联或草稿引用 409 VERSION_UNAVAILABLE，超限 413，类型错误 415，存储或校验和故障 503。失败均无业务副作用，UI 保留输入并提示刷新或重试，越权不展示对象详情。并发发布与删除必须只成功一个，另一个冲突。
+
+后续追溯见 [W51 BOM 与打板契约](BOM_FABRICATION_API.md)。W51 仅扩展草稿版本附件类型，既有发布清单保持不可变。
