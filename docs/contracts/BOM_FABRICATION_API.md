@@ -1,6 +1,6 @@
-# BOM 与打板 API V1 · W51 · REVIEW
+# BOM 与打板 API V1 · W51 · FROZEN
 
-未生效。以[硬件版本](HARDWARE_PRODUCT_VERSION_API.md)为根，查清每批裸板的项目、打板时间、用料快照、文件及编号依据。[周评审](../weekly/2026-W51.md)确认后方可冻结。
+负责人直接冻结，#81 合入 dev 生效。以[硬件版本](HARDWARE_PRODUCT_VERSION_API.md)为根，查清每批裸板的项目、打板时间、用料快照、文件及编号依据。见[周任务与决定](../weekly/2026-W51.md)。
 
 ## 1 路径和权限
 
@@ -43,7 +43,7 @@
 |PUT /serial-rule|{"prefix":"USN-","digits":4,"mode":"RANGE"}|首次 If-None-Match: *，其后 If-Match 规则版本，规则 51|
 |POST /fabrication-orders|{"orderNo":"F1","bomId":41,"fabricatedAt":"2026-12-21T09:00:00+08:00","supplier":"甲厂","quantity":2,"attachmentIds":[61]}|新建，打板单 71|
 |POST /fabrication-orders/71/confirm|{}|单 0 → ORDERED v1|
-|POST /fabrication-orders/71/cancel|{}|另一份草稿单 0 → CANCELLED v1|
+|POST /fabrication-orders/71/cancel|{}|独立取消用例，单 0 → CANCELLED v1|
 |POST /fabrication-orders/71/batches|{"batchNo":"P1","quantity":2,"start":8,"ruleVersion":0}|单 1 → COMPLETED v2，返回批次 81|
 
 批次另必传 ruleVersion（非负 long，仅请求，用于防止预览后规则变化）。LIST 示例 {"batchNo":"P2","quantity":2,"numbers":[8,12],"ruleVersion":0}。成功后重读订单和规则。
@@ -64,7 +64,7 @@
 
 ## 4 文件、库存与兼容
 
-仅选 V 已固定的 READY 附件，按 mediaId 固定对象版本、kind 和 SHA-256，读取及下载沿用 V/attachments 与原 ACL。坐标沿用 PLACEMENT。提议仅在 W49 草稿上传增加 GERBER、STENCIL（单文件 .gbr，ASCII RS-274X，须校验格式和结束标记，≤20 MiB，拒绝压缩包及可执行内容）。需同步修订 W49 后才启用。不得覆盖、清理或回退到最新文件。
+仅选 V 已固定的 READY 附件，按 mediaId 固定对象版本、kind 和 SHA-256，读取及下载沿用 V/attachments 与原 ACL。坐标沿用 PLACEMENT。仅在 W49 草稿上传增加 GERBER、STENCIL（单文件 .gbr，ASCII RS-274X，须校验格式和结束标记，≤20 MiB，拒绝压缩包及可执行内容）。不得覆盖、清理或回退到最新文件。
 
 裸板 batchNo 不属于库存 batchId 或资产编号。按 BOM 行 componentId 进入已有目录和授权领用查询，库存批次分配仍由领用流程决定。禁止据此推断实际耗料、创建领用、变更余额或暴露成本。实际用料批次关联留待装配。旧 W49 接口和旧数据不变，无历史快照返回空，不补造序列号。
 
