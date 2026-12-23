@@ -300,6 +300,75 @@ class StocktakeApiIntegrationTest {
     }
 
     @Test
+    void createRejectsServerMaintainedFields() {
+        String keeper = seedUser(100, "keeper001", "甲库管", 4);
+
+        assertReason(post("/api/inventory-stocktakes", keeper, idem(),
+                        Map.of("lines", List.of(Map.of("batchId", batchId, "counterId", 100)))),
+                HttpStatus.BAD_REQUEST, "INVALID_PARAMETER");
+
+        Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM lab_stocktake", Integer.class);
+        assertEquals(0, count);
+    }
+
+    @Test
+    void submitRejectsServerMaintainedFieldsWithoutSideEffects() {
+        String keeper = seedUser(100, "keeper001", "甲库管", 4);
+        Long id = ((Number) data(post("/api/inventory-stocktakes", keeper, idem(),
+                Map.of("lines", List.of(Map.of("batchId", batchId))))).get("id")).longValue();
+
+        assertReason(post("/api/inventory-stocktakes/" + id + "/submit", keeper, idem(), quoted(0),
+                        Map.of("lines", List.of(Map.of(
+                                "batchId", batchId,
+                                "actualQuantity", new BigDecimal("18.000"),
+                                "reason", "短少",
+                                "deltaQuantity", new BigDecimal("-2.000"))))),
+                HttpStatus.BAD_REQUEST, "INVALID_PARAMETER");
+
+        assertEquals("DRAFT", jdbc.queryForObject(
+                "SELECT status FROM lab_stocktake WHERE id=?", String.class, id));
+        assertEquals(0L, jdbc.queryForObject(
+                "SELECT version FROM lab_stocktake WHERE id=?", Long.class, id).longValue());
+        Integer movements = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM lab_inventory_movement WHERE movement_type='STOCKTAKE_ADJUSTMENT'",
+                Integer.class);
+        assertEquals(0, movements);
+    }
+
+    @Test
+    void approveRejectsReviewerIdWithoutSideEffects() {
+        String keeper = seedUser(100, "keeper001", "甲库管", 4);
+        String admin = token(login("admin", "admin123"));
+        Long id = ((Number) data(post("/api/inventory-stocktakes", keeper, idem(),
+                Map.of("lines", List.of(Map.of("batchId", batchId))))).get("id")).longValue();
+        data(post("/api/inventory-stocktakes/" + id + "/submit", keeper, idem(), quoted(0),
+                Map.of("lines", List.of(Map.of(
+                        "batchId", batchId,
+                        "actualQuantity", new BigDecimal("18.000"),
+                        "reason", "清点短少两件")))));
+
+        assertReason(post("/api/inventory-stocktakes/" + id + "/approve",
+                        admin, idem(), quoted(1),
+                        Map.of("reviewNote", "复点一致", "reviewerId", 999)),
+                HttpStatus.BAD_REQUEST, "INVALID_PARAMETER");
+
+        assertEquals("PENDING_REVIEW", jdbc.queryForObject(
+                "SELECT status FROM lab_stocktake WHERE id=?", String.class, id));
+        assertEquals(1L, jdbc.queryForObject(
+                "SELECT version FROM lab_stocktake WHERE id=?", Long.class, id).longValue());
+        assertEquals(null, jdbc.queryForObject(
+                "SELECT reviewer_id FROM lab_stocktake WHERE id=?", Object.class, id));
+        Integer movements = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM lab_inventory_movement WHERE movement_type='STOCKTAKE_ADJUSTMENT'",
+                Integer.class);
+        assertEquals(0, movements);
+
+        Map<String, Object> approved = data(post("/api/inventory-stocktakes/" + id + "/approve",
+                admin, idem(), quoted(1), Map.of("reviewNote", "复点一致")));
+        assertEquals("POSTED", approved.get("status"));
+    }
+
+    @Test
     void concurrentReviewPostsExactlyOnce() throws Exception {
         seedThreeBatchFacts();
         String keeperA = seedUser(100, "keeper001", "甲库管", 4);
