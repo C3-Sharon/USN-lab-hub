@@ -120,6 +120,9 @@ Record "g1 duplicate batch 400" (Assert-Err $dup 400 "INVALID_PARAMETER") "statu
 $missingBatch = Write-Api -Method POST -Path "/api/inventory-stocktakes" -Token $keeperA.token -Body (Create-Lines @(99999)) -Key (New-Key)
 Record "g1 batch not found 404" (Assert-Err $missingBatch 404 "INVENTORY_BATCH_NOT_FOUND") "status=$($missingBatch.Code) reason=$($missingBatch.Reason)"
 
+$counterField = Write-Api -Method POST -Path "/api/inventory-stocktakes" -Token $keeperA.token -Body (@{ lines = @(@{ batchId = $BatchA; counterId = 999 }) } | ConvertTo-Json) -Key (New-Key)
+Record "g1 create counterId 400" (Assert-Err $counterField 400 "INVALID_PARAMETER") "status=$($counterField.Code) reason=$($counterField.Reason)"
+
 # ---- Group 2: create/submit/reject then zero-diff approve ----
 $created = Write-Api -Method POST -Path "/api/inventory-stocktakes" -Token $keeperA.token -Body (Create-Lines @($BatchA, $BatchB, $BatchC)) -Key (New-Key)
 $docId = [long]$created.Data.id
@@ -127,6 +130,9 @@ Record "g2 create DRAFT v0" ($created.Ok -and $created.Data.status -eq "DRAFT" -
 
 $detail = Invoke-Json -Method GET -Path "/api/inventory-stocktakes/$docId" -Token $keeperA.token
 Record "g2 detail no cost leak" ($detail.Ok -and -not ($detail.Data.PSObject.Properties.Name -contains "unitCost")) "keys=$($detail.Data.PSObject.Properties.Name -join ',')"
+
+$submitField = Write-Api -Method POST -Path "/api/inventory-stocktakes/$docId/submit" -Token $keeperA.token -Body (@{ lines = @(@{ batchId = $BatchA; actualQuantity = 8.000; reason = "short"; deltaQuantity = -2.000 }) } | ConvertTo-Json) -Key (New-Key) -IfMatch '"0"'
+Record "g2 submit deltaQuantity 400" (Assert-Err $submitField 400 "INVALID_PARAMETER") "status=$($submitField.Code) reason=$($submitField.Reason)"
 
 $otherSubmit = Write-Api -Method POST -Path "/api/inventory-stocktakes/$docId/submit" -Token $keeperB.token -Body (@{ lines = @(@{ batchId = $BatchA; actualQuantity = 8.000; reason = "short" }, @{ batchId = $BatchB; actualQuantity = 13.000; reason = "surplus" }, @{ batchId = $BatchC; actualQuantity = 10.000 }) } | ConvertTo-Json) -Key (New-Key) -IfMatch '"0"'
 Record "g2 other submit 403" (Assert-Err $otherSubmit 403 "STOCKTAKE_OPERATION_DENIED") "status=$($otherSubmit.Code) reason=$($otherSubmit.Reason)"
@@ -142,6 +148,12 @@ Record "g2 diff no reason 400" (Assert-Err $noReason 400 "INVALID_PARAMETER") "s
 
 $submitted = Write-Api -Method POST -Path "/api/inventory-stocktakes/$docId/submit" -Token $keeperA.token -Body (@{ lines = @(@{ batchId = $BatchA; actualQuantity = 8.000; reason = "short" }, @{ batchId = $BatchB; actualQuantity = 13.000; reason = "surplus" }, @{ batchId = $BatchC; actualQuantity = 10.000 }) } | ConvertTo-Json) -Key (New-Key) -IfMatch '"0"'
 Record "g2 submit v1" ($submitted.Ok -and $submitted.Data.status -eq "PENDING_REVIEW" -and [long]$submitted.Data.version -eq 1) "status=$($submitted.Data.status)"
+
+$reviewerField = Write-Api -Method POST -Path "/api/inventory-stocktakes/$docId/approve" -Token $admin.token -Body (@{ reviewNote = "recheck ok"; reviewerId = 999 } | ConvertTo-Json) -Key (New-Key) -IfMatch '"1"'
+Record "g2 approve reviewerId 400" (Assert-Err $reviewerField 400 "INVALID_PARAMETER") "status=$($reviewerField.Code) reason=$($reviewerField.Reason)"
+
+$afterField = Invoke-Json -Method GET -Path "/api/inventory-stocktakes/$docId" -Token $admin.token
+Record "g2 approve reviewerId no write" ($afterField.Ok -and $afterField.Data.status -eq "PENDING_REVIEW" -and [long]$afterField.Data.version -eq 1 -and $null -eq $afterField.Data.reviewerId) "status=$($afterField.Data.status) version=$($afterField.Data.version) reviewer=$($afterField.Data.reviewerId)"
 
 $selfApprove = Write-Api -Method POST -Path "/api/inventory-stocktakes/$docId/approve" -Token $keeperA.token -Body (@{ reviewNote = "self review" } | ConvertTo-Json) -Key (New-Key) -IfMatch '"1"'
 Record "g2 self approve 403" (Assert-Err $selfApprove 403 "STOCKTAKE_SELF_REVIEW") "status=$($selfApprove.Code) reason=$($selfApprove.Reason)"
