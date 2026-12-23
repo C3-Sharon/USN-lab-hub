@@ -70,3 +70,5 @@ P = /api/projects/{projectId}，H = P/hardware-products/{productId}，V = H/vers
 3. POST P/hardware-versions {"hardwareVersionId":31}，列表恰有一条。重放同键不增加，换键重复 409 DUPLICATE。其他项目不得出现在选择器。
 4. 在合法 W43 保存体加入 "hardwareVersionId":31，重读修订仍为 31，可打开原附件。废弃后历史仍可查，新记录绑定返回 409 VERSION_UNAVAILABLE。另取旧文本 V1.0，迁移后 ID 仍为空，人工选用有效关联才写 FK。
 5. 未登录 401，OBSERVER 发布 403，无可见性或路径错配 404，缺字段、缺写请求头或格式错误 400，重复编号或同对象重复文件 409 DUPLICATE，非法流转或归档写 409 IMMUTABLE，未关联或草稿引用 409 VERSION_UNAVAILABLE，超限 413，类型错误 415，存储或校验和故障 503。失败均无业务副作用，UI 保留输入并提示刷新或重试，越权不展示对象详情。并发发布与删除必须只成功一个，另一个冲突。
+
+后续追溯见 [W51 BOM 与打板草案](BOM_FABRICATION_API.md)。REVIEW 期间不扩展本契约的媒体白名单。
