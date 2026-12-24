@@ -2,6 +2,20 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.usn.labhub.user.mapper.FabricationMapper">
 
+    <select id="isVersionLinkedToProject" resultType="boolean">
+        SELECT COUNT(*) > 0
+        FROM lab_project_hardware_version
+        WHERE project_id = #{projectId} AND hardware_version_id = #{hardwareVersionId}
+    </select>
+
+    <select id="selectComponentBaseUnit" resultType="string">
+        SELECT base_unit FROM lab_component WHERE id = #{componentId}
+    </select>
+
+    <select id="selectComponentStatus" resultType="string">
+        SELECT status FROM lab_component WHERE id = #{componentId}
+    </select>
+
     <sql id="bomColumns">
         id, hardware_version_id AS hardwareVersionId,
         bom_version AS bomVersion, normalized_bom_version AS normalizedBomVersion,

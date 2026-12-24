@@ -14,6 +14,13 @@ import java.util.List;
 
 @Mapper
 public interface FabricationMapper {
+    boolean isVersionLinkedToProject(@Param("projectId") Long projectId,
+                                     @Param("hardwareVersionId") Long hardwareVersionId);
+
+    String selectComponentBaseUnit(@Param("componentId") Long componentId);
+
+    String selectComponentStatus(@Param("componentId") Long componentId);
+
     int insertBom(HardwareBomRecord bom);
 
     HardwareBomRecord selectBomById(@Param("id") Long id);
