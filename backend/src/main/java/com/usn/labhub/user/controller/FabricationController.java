@@ -2,9 +2,13 @@ package com.usn.labhub.user.controller;
 
 import com.usn.labhub.user.common.result.Result;
 import com.usn.labhub.user.domain.dto.fabrication.BomCreateDTO;
+import com.usn.labhub.user.domain.dto.fabrication.FabricationBatchCreateDTO;
 import com.usn.labhub.user.domain.dto.fabrication.FabricationOrderCreateDTO;
+import com.usn.labhub.user.domain.dto.fabrication.FabricationRuleUpsertDTO;
+import com.usn.labhub.user.domain.vo.fabrication.FabricationBatchVO;
 import com.usn.labhub.user.domain.vo.fabrication.FabricationOrderVO;
 import com.usn.labhub.user.domain.vo.fabrication.HardwareBomVO;
+import com.usn.labhub.user.domain.vo.fabrication.HardwareFabricationRuleVO;
 import com.usn.labhub.user.service.FabricationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -14,6 +18,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -130,5 +135,65 @@ public class FabricationController {
             @RequestHeader(value = "If-Match", required = false) String ifMatch) {
         return Result.success(service.cancelOrder(
                 projectId, productId, versionId, orderId, idempotencyKey, ifMatch));
+    }
+
+    @GetMapping("/serial-rule")
+    @Operation(summary = "序列化规则")
+    public Result<HardwareFabricationRuleVO> rule(@PathVariable Long projectId,
+                                                  @PathVariable Long productId,
+                                                  @PathVariable Long versionId) {
+        return Result.success(service.getRule(projectId, productId, versionId));
+    }
+
+    @PutMapping("/serial-rule")
+    @Operation(summary = "创建或更新序列化规则")
+    public ResponseEntity<Result<Map<String, Object>>> putRule(
+            @PathVariable Long projectId,
+            @PathVariable Long productId,
+            @PathVariable Long versionId,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader(value = "If-None-Match", required = false) String ifNoneMatch,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch,
+            @Valid @RequestBody FabricationRuleUpsertDTO request) {
+        Map<String, Object> rule = service.upsertRule(
+                projectId, productId, versionId, request, idempotencyKey,
+                ifNoneMatch, ifMatch);
+        boolean created = ((Number) rule.get("version")).longValue() == 0L;
+        return ResponseEntity.status(created ? HttpStatus.CREATED : HttpStatus.OK)
+                .body(Result.success(rule));
+    }
+
+    @GetMapping("/fabrication-orders/{orderId}/batches")
+    @Operation(summary = "裸板批次列表")
+    public Result<List<FabricationBatchVO>> batches(@PathVariable Long projectId,
+                                                    @PathVariable Long productId,
+                                                    @PathVariable Long versionId,
+                                                    @PathVariable Long orderId) {
+        return Result.success(service.listBatches(projectId, productId, versionId, orderId));
+    }
+
+    @PostMapping("/fabrication-orders/{orderId}/batches")
+    @Operation(summary = "登记裸板批次")
+    public ResponseEntity<Result<Map<String, Object>>> createBatch(
+            @PathVariable Long projectId,
+            @PathVariable Long productId,
+            @PathVariable Long versionId,
+            @PathVariable Long orderId,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @Valid @RequestBody FabricationBatchCreateDTO request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(Result.success(service.createBatch(
+                        projectId, productId, versionId, orderId, request, idempotencyKey)));
+    }
+
+    @GetMapping("/fabrication-orders/{orderId}/batches/{batchId}")
+    @Operation(summary = "裸板批次详情")
+    public Result<FabricationBatchVO> batch(@PathVariable Long projectId,
+                                            @PathVariable Long productId,
+                                            @PathVariable Long versionId,
+                                            @PathVariable Long orderId,
+                                            @PathVariable Long batchId) {
+        return Result.success(service.getBatch(
+                projectId, productId, versionId, orderId, batchId));
     }
 }

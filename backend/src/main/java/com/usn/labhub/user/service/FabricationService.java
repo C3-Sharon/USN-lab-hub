@@ -6,16 +6,23 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.usn.labhub.user.common.utils.UserContext;
 import com.usn.labhub.user.domain.dto.fabrication.BomCreateDTO;
 import com.usn.labhub.user.domain.dto.fabrication.BomLineCreateDTO;
+import com.usn.labhub.user.domain.dto.fabrication.FabricationBatchCreateDTO;
 import com.usn.labhub.user.domain.dto.fabrication.FabricationOrderCreateDTO;
+import com.usn.labhub.user.domain.dto.fabrication.FabricationRuleUpsertDTO;
+import com.usn.labhub.user.domain.entity.fabrication.FabricationBatchRecord;
 import com.usn.labhub.user.domain.entity.fabrication.HardwareBomLineRecord;
 import com.usn.labhub.user.domain.entity.fabrication.HardwareBomRecord;
 import com.usn.labhub.user.domain.entity.fabrication.FabricationOrderRecord;
+import com.usn.labhub.user.domain.entity.fabrication.FabricationSerialRecord;
+import com.usn.labhub.user.domain.entity.fabrication.HardwareFabricationRuleRecord;
 import com.usn.labhub.user.domain.entity.hardware.HardwareProductRecord;
 import com.usn.labhub.user.domain.entity.hardware.HardwareProjectContext;
 import com.usn.labhub.user.domain.entity.hardware.HardwareVersionRecord;
+import com.usn.labhub.user.domain.vo.fabrication.FabricationBatchVO;
 import com.usn.labhub.user.domain.vo.fabrication.FabricationOrderVO;
 import com.usn.labhub.user.domain.vo.fabrication.HardwareBomLineVO;
 import com.usn.labhub.user.domain.vo.fabrication.HardwareBomVO;
+import com.usn.labhub.user.domain.vo.fabrication.HardwareFabricationRuleVO;
 import com.usn.labhub.user.domain.vo.hardware.HardwareAttachmentVO;
 import com.usn.labhub.user.fabrication.FabricationApiException;
 import com.usn.labhub.user.fabrication.FabricationStateMachine;
@@ -50,6 +57,7 @@ import java.util.regex.Pattern;
 public class FabricationService {
 
     private static final Pattern CODE_PATTERN = Pattern.compile("^[A-Za-z0-9._-]{1,40}$");
+    private static final Pattern RULE_PREFIX_PATTERN = Pattern.compile("^[A-Z0-9-]{1,16}$");
     private static final DateTimeFormatter UTC_FORMATTER =
             DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'");
     private static final Set<String> READ_ONLY_PROJECT_STATUSES =
@@ -272,6 +280,309 @@ public class FabricationService {
                     }
                     return toOrderVO(fabricationMapper.selectOrderById(orderId), projectId);
                 });
+    }
+
+    public HardwareFabricationRuleVO getRule(Long projectId, Long productId, Long versionId) {
+        requireReadContext(projectId);
+        requireVersionChain(projectId, productId, versionId, false);
+        HardwareFabricationRuleRecord rule =
+                fabricationMapper.selectRuleByVersion(versionId);
+        return rule == null ? null : toRuleVO(rule, projectId);
+    }
+
+    @Transactional
+    public Map<String, Object> upsertRule(Long projectId, Long productId, Long versionId,
+                                          FabricationRuleUpsertDTO request,
+                                          String idempotencyKey, String ifNoneMatch,
+                                          String ifMatch) {
+        requirePrivilegedContext(projectId);
+        String normalizedNoneMatch = ifNoneMatch == null ? "" : ifNoneMatch.trim();
+        String normalizedIfMatch = ifMatch == null ? "" : ifMatch.trim();
+        Map<String, Object> condition = Map.of(
+                "request", request, "ifNoneMatch", normalizedNoneMatch,
+                "ifMatch", normalizedIfMatch);
+        return support.idempotent("W51_UPSERT_RULE", idempotencyKey, condition, () -> {
+            Long actorId = requiredUserId();
+            requireVersionChain(projectId, productId, versionId, true);
+
+            String prefix = trimToNull(request.getPrefix());
+            if (prefix == null || !RULE_PREFIX_PATTERN.matcher(prefix).matches()) {
+                throw FabricationApiException.invalidParameter(
+                        "prefix 仅允许 1..16 位大写字母、数字或短横线");
+            }
+            Integer digits = request.getDigits();
+            if (digits == null || digits < 1 || digits > 9) {
+                throw FabricationApiException.invalidParameter("digits 须在 1..9");
+            }
+            String mode = trimToNull(request.getMode());
+            if (!FabricationStateMachine.RULE_RANGE.equals(mode)
+                    && !FabricationStateMachine.RULE_LIST.equals(mode)) {
+                throw FabricationApiException.invalidParameter("mode 仅支持 RANGE 或 LIST");
+            }
+
+            LocalDateTime now = LocalDateTime.now();
+            HardwareFabricationRuleRecord rule =
+                    fabricationMapper.selectRuleByVersionForUpdate(versionId);
+            if (rule == null) {
+                if (!"*".equals(normalizedNoneMatch)) {
+                    throw FabricationApiException.invalidParameter(
+                            "首次创建规则需 If-None-Match: *");
+                }
+                HardwareFabricationRuleRecord created = new HardwareFabricationRuleRecord();
+                created.setHardwareVersionId(versionId);
+                created.setPrefix(prefix);
+                created.setDigits(digits);
+                created.setMode(mode);
+                created.setLocked(false);
+                created.setVersion(0L);
+                created.setCreatedBy(actorId);
+                created.setUpdatedBy(actorId);
+                created.setCreateTime(now);
+                created.setUpdateTime(now);
+                try {
+                    fabricationMapper.insertRule(created);
+                } catch (DuplicateKeyException exception) {
+                    throw FabricationApiException.staleVersion();
+                }
+                return toRuleVO(fabricationMapper.selectRuleByVersion(versionId), projectId);
+            }
+
+            support.requireIfMatch(ifMatch, rule.getVersion());
+            if (Boolean.TRUE.equals(rule.getLocked())) {
+                throw FabricationApiException.immutable();
+            }
+            int updated = fabricationMapper.updateRule(
+                    rule.getId(), rule.getVersion(), prefix, digits, mode, actorId, now);
+            if (updated != 1) {
+                throw FabricationApiException.staleVersion();
+            }
+            return toRuleVO(fabricationMapper.selectRuleById(rule.getId()), projectId);
+        });
+    }
+
+    public List<FabricationBatchVO> listBatches(Long projectId, Long productId, Long versionId,
+                                                Long orderId) {
+        requireReadContext(projectId);
+        requireVersionChain(projectId, productId, versionId, false);
+        FabricationOrderRecord order = fabricationMapper.selectOrderById(orderId);
+        if (order == null || !versionId.equals(order.getHardwareVersionId())) {
+            throw FabricationApiException.notFound();
+        }
+        return fabricationMapper.selectBatchesByOrder(orderId).stream()
+                .map(batch -> toBatchVO(batch, projectId))
+                .toList();
+    }
+
+    public FabricationBatchVO getBatch(Long projectId, Long productId, Long versionId,
+                                       Long orderId, Long batchId) {
+        requireReadContext(projectId);
+        requireVersionChain(projectId, productId, versionId, false);
+        FabricationOrderRecord order = fabricationMapper.selectOrderById(orderId);
+        if (order == null || !versionId.equals(order.getHardwareVersionId())) {
+            throw FabricationApiException.notFound();
+        }
+        FabricationBatchRecord batch = fabricationMapper.selectBatchById(batchId);
+        if (batch == null || !orderId.equals(batch.getFabricationOrderId())) {
+            throw FabricationApiException.notFound();
+        }
+        return toBatchVO(batch, projectId);
+    }
+
+    @Transactional
+    public Map<String, Object> createBatch(Long projectId, Long productId, Long versionId,
+                                           Long orderId, FabricationBatchCreateDTO request,
+                                           String idempotencyKey) {
+        requirePrivilegedContext(projectId);
+        return support.idempotent("W51_CREATE_BATCH", idempotencyKey, request, () -> {
+            Long actorId = requiredUserId();
+            requireVersionChain(projectId, productId, versionId, true);
+
+            FabricationOrderRecord order = fabricationMapper.selectOrderForUpdate(orderId);
+            if (order == null || !versionId.equals(order.getHardwareVersionId())
+                    || !projectId.equals(order.getProjectId())) {
+                throw FabricationApiException.notFound();
+            }
+            if (!FabricationStateMachine.ORDER_ORDERED.equals(order.getStatus())) {
+                throw FabricationApiException.immutable();
+            }
+
+            HardwareFabricationRuleRecord rule =
+                    fabricationMapper.selectRuleByVersionForUpdate(versionId);
+            if (rule == null) {
+                throw FabricationApiException.versionUnavailable();
+            }
+            if (request.getRuleVersion() == null
+                    || request.getRuleVersion().longValue() != rule.getVersion().longValue()) {
+                throw FabricationApiException.staleVersion();
+            }
+
+            String batchNo = request.getBatchNo().trim();
+            String normalizedBatchNo = normalizeCode(batchNo);
+            Integer quantity = request.getQuantity();
+            if (quantity == null || quantity < 1 || quantity > 10000) {
+                throw FabricationApiException.invalidParameter("quantity 须在 1..10000");
+            }
+
+            List<Integer> numbers = generateNumbers(rule, request, quantity);
+            Integer start = FabricationStateMachine.RULE_RANGE.equals(rule.getMode())
+                    ? request.getStart() : null;
+            int produced = order.getProducedQuantity() == null ? 0 : order.getProducedQuantity();
+            if ((long) produced + quantity > order.getQuantity()) {
+                throw FabricationApiException.quantityExceeded();
+            }
+            int newProduced = produced + quantity;
+            String toStatus = newProduced == order.getQuantity()
+                    ? FabricationStateMachine.ORDER_COMPLETED
+                    : FabricationStateMachine.ORDER_ORDERED;
+
+            LocalDateTime now = LocalDateTime.now();
+            FabricationBatchRecord batch = new FabricationBatchRecord();
+            batch.setProjectId(projectId);
+            batch.setHardwareVersionId(versionId);
+            batch.setFabricationOrderId(orderId);
+            batch.setRuleId(rule.getId());
+            batch.setBatchNo(batchNo);
+            batch.setNormalizedBatchNo(normalizedBatchNo);
+            batch.setQuantity(quantity);
+            batch.setStart(start);
+            batch.setNumbersJson(FabricationStateMachine.RULE_LIST.equals(rule.getMode())
+                    ? writeIntListJson(numbers) : null);
+            batch.setStatus(FabricationStateMachine.BATCH_RECORDED);
+            batch.setVersion(0L);
+            batch.setCreatedBy(actorId);
+            batch.setUpdatedBy(actorId);
+            batch.setCreateTime(now);
+            batch.setUpdateTime(now);
+            try {
+                fabricationMapper.insertBatch(batch);
+            } catch (DuplicateKeyException exception) {
+                throw FabricationApiException.duplicate();
+            }
+
+            try {
+                for (Integer number : numbers) {
+                    FabricationSerialRecord serial = new FabricationSerialRecord();
+                    serial.setBatchId(batch.getId());
+                    serial.setHardwareVersionId(versionId);
+                    serial.setSerial(serialValue(rule.getPrefix(), rule.getDigits(), number));
+                    serial.setSerialNumber(number);
+                    serial.setCreatedBy(actorId);
+                    serial.setCreateTime(now);
+                    fabricationMapper.insertSerial(serial);
+                }
+            } catch (DuplicateKeyException exception) {
+                throw FabricationApiException.serialConflict();
+            }
+
+            int updated = fabricationMapper.updateOrderProduced(
+                    orderId, order.getVersion(), newProduced, toStatus, actorId, now);
+            if (updated != 1) {
+                throw FabricationApiException.staleVersion();
+            }
+            if (Boolean.FALSE.equals(rule.getLocked())) {
+                int locked = fabricationMapper.lockRule(rule.getId(), rule.getVersion(),
+                        actorId, now);
+                if (locked != 1) {
+                    throw FabricationApiException.staleVersion();
+                }
+            }
+            return toBatchVO(fabricationMapper.selectBatchById(batch.getId()), projectId);
+        });
+    }
+
+    private List<Integer> generateNumbers(HardwareFabricationRuleRecord rule,
+                                          FabricationBatchCreateDTO request, int quantity) {
+        long max = 1;
+        for (int i = 0; i < rule.getDigits(); i++) {
+            max *= 10;
+        }
+        max -= 1;
+        if (FabricationStateMachine.RULE_RANGE.equals(rule.getMode())) {
+            if (request.getStart() == null
+                    || (request.getNumbers() != null && !request.getNumbers().isEmpty())) {
+                throw FabricationApiException.invalidParameter("RANGE 仅传 start");
+            }
+            List<Integer> result = new ArrayList<>();
+            for (int i = 0; i < quantity; i++) {
+                int number = request.getStart() + i;
+                if (number < 1 || number > max) {
+                    throw FabricationApiException.invalidParameter("序列号超出位数范围");
+                }
+                result.add(number);
+            }
+            return result;
+        }
+
+        if (request.getStart() != null) {
+            throw FabricationApiException.invalidParameter("LIST 不传 start");
+        }
+        List<Integer> numbers = request.getNumbers();
+        if (numbers == null || numbers.size() != quantity) {
+            throw FabricationApiException.invalidParameter("LIST 长度须等于 quantity");
+        }
+        Set<Integer> seen = new HashSet<>();
+        for (Integer number : numbers) {
+            if (number == null || number < 1 || number > max || !seen.add(number)) {
+                throw FabricationApiException.invalidParameter("LIST 序号非法或重复");
+            }
+        }
+        return new ArrayList<>(numbers);
+    }
+
+    private String serialValue(String prefix, int digits, int number) {
+        return prefix + String.format("%0" + digits + "d", number);
+    }
+
+    private HardwareFabricationRuleVO toRuleVO(HardwareFabricationRuleRecord rule,
+                                               Long projectId) {
+        HardwareFabricationRuleVO vo = new HardwareFabricationRuleVO();
+        vo.setId(rule.getId());
+        vo.setProjectId(projectId);
+        vo.setHardwareVersionId(rule.getHardwareVersionId());
+        vo.setPrefix(rule.getPrefix());
+        vo.setDigits(rule.getDigits());
+        vo.setMode(rule.getMode());
+        vo.setLocked(rule.getLocked());
+        vo.setVersion(rule.getVersion());
+        return vo;
+    }
+
+    private FabricationBatchVO toBatchVO(FabricationBatchRecord batch, Long projectId) {
+        FabricationBatchVO vo = new FabricationBatchVO();
+        vo.setId(batch.getId());
+        vo.setProjectId(projectId);
+        vo.setHardwareVersionId(batch.getHardwareVersionId());
+        vo.setVersion(batch.getVersion());
+        vo.setBatchNo(batch.getBatchNo());
+        vo.setQuantity(batch.getQuantity());
+        vo.setStart(batch.getStart());
+        vo.setNumbers(parseIntListJson(batch.getNumbersJson()));
+        vo.setOrderId(batch.getFabricationOrderId());
+        vo.setRuleId(batch.getRuleId());
+        vo.setSerials(fabricationMapper.selectSerialsByBatch(batch.getId()).stream()
+                .map(FabricationSerialRecord::getSerial)
+                .toList());
+        vo.setStatus(batch.getStatus());
+        return vo;
+    }
+
+    private String writeIntListJson(List<Integer> numbers) {
+        try {
+            return objectMapper.writeValueAsString(numbers);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Cannot serialize number list", exception);
+        }
+    }
+
+    private List<Integer> parseIntListJson(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return objectMapper.readValue(value, new TypeReference<>() { });
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Cannot parse number list", exception);
+        }
     }
 
     private List<Long> validateAttachments(Long versionId, List<Long> attachmentIds) {

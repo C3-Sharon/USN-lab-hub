@@ -24,6 +24,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -361,6 +366,126 @@ class BomFabricationApiIntegrationTest {
                 ((Number) createdAttachments.get(0)).longValue());
     }
 
+    @Test
+    void ruleCreationUpdateAndRangeBatchCompleteOrder() {
+        String admin = token(login("admin", "admin123"));
+        Long projectId = createProject(admin);
+        VersionIds ids = createPublishedVersion(admin, projectId, "CTRL-RULE-1");
+        long componentId = insertComponent();
+        Long orderId = createOrderedOrder(admin, ids, componentId, 2);
+
+        Map<String, Object> createdRule = data(putRule(rule(ids), admin,
+                ruleBody("SN-", 4, "RANGE"), "*", null));
+        assertEquals(0L, ((Number) createdRule.get("version")).longValue());
+        assertEquals(Boolean.FALSE, createdRule.get("locked"));
+
+        Map<String, Object> updatedRule = data(putRule(rule(ids), admin,
+                ruleBody("SN-", 4, "RANGE"), null, quoted(0)));
+        assertEquals(1L, ((Number) updatedRule.get("version")).longValue());
+
+        Map<String, Object> batch = data(post(batches(ids, orderId), admin,
+                rangeBatchBody("P1", 2, 8, 1)));
+        assertEquals("RECORDED", batch.get("status"));
+        assertEquals(8, ((Number) batch.get("start")).intValue());
+        assertEquals(List.of("SN-0008", "SN-0009"), batch.get("serials"));
+
+        Map<String, Object> order = data(get(orders(ids) + "/" + orderId, admin));
+        assertEquals("COMPLETED", order.get("status"));
+        assertEquals(2, ((Number) order.get("producedQuantity")).intValue());
+
+        List<Map<String, Object>> batches = list(get(batches(ids, orderId), admin));
+        assertEquals(1, batches.size());
+        assertEquals("SN-0008", ((List<?>) batches.get(0).get("serials")).get(0));
+
+        assertReason(putRule(rule(ids), admin, ruleBody("SN-", 5, "RANGE"),
+                        null, quoted(2)),
+                HttpStatus.CONFLICT, "IMMUTABLE");
+    }
+
+    @Test
+    void listBatchPreservesOrderAndStaleRuleVersionIsRejected() {
+        String admin = token(login("admin", "admin123"));
+        Long projectId = createProject(admin);
+        VersionIds ids = createPublishedVersion(admin, projectId, "CTRL-RULE-2");
+        long componentId = insertComponent();
+        Long orderId = createOrderedOrder(admin, ids, componentId, 2);
+
+        data(putRule(rule(ids), admin, ruleBody("SN-", 4, "LIST"), "*", null));
+        data(putRule(rule(ids), admin, ruleBody("SN-", 4, "LIST"), null, quoted(0)));
+
+        assertReason(post(batches(ids, orderId), admin,
+                        listBatchBody("P1", 2, List.of(12, 8), 0)),
+                HttpStatus.CONFLICT, "STALE_VERSION");
+
+        Map<String, Object> batch = data(post(batches(ids, orderId), admin,
+                listBatchBody("P2", 2, List.of(12, 8), 1)));
+        assertEquals(List.of(12, 8), batch.get("numbers"));
+        assertEquals(List.of("SN-0012", "SN-0008"), batch.get("serials"));
+    }
+
+    @Test
+    void serialConflictRollsBackWholeBatch() {
+        String admin = token(login("admin", "admin123"));
+        long componentId = insertComponent();
+
+        VersionIds first = createPublishedVersion(admin, createProject(admin), "CTRL-SERIAL-A");
+        Long firstOrder = createOrderedOrder(admin, first, componentId, 1);
+        data(putRule(rule(first), admin, ruleBody("SN-", 4, "RANGE"), "*", null));
+        data(post(batches(first, firstOrder), admin, rangeBatchBody("P1", 1, 8, 0)));
+
+        VersionIds second = createPublishedVersion(admin, createProject(admin), "CTRL-SERIAL-B");
+        Long secondOrder = createOrderedOrder(admin, second, componentId, 1);
+        data(putRule(rule(second), admin, ruleBody("SN-", 4, "RANGE"), "*", null));
+
+        assertReason(post(batches(second, secondOrder), admin,
+                        rangeBatchBody("P2", 1, 8, 0)),
+                HttpStatus.CONFLICT, "SERIAL_CONFLICT");
+
+        Map<String, Object> order = data(get(orders(second) + "/" + secondOrder, admin));
+        assertEquals("ORDERED", order.get("status"));
+        assertEquals(0, ((Number) order.get("producedQuantity")).intValue());
+        assertTrue(list(get(batches(second, secondOrder), admin)).isEmpty());
+    }
+
+    @Test
+    void concurrentRangeAllocationHasExactlyOneWinner() throws Exception {
+        String admin = token(login("admin", "admin123"));
+        Long projectId = createProject(admin);
+        VersionIds ids = createPublishedVersion(admin, projectId, "CTRL-RULE-3");
+        long componentId = insertComponent();
+        Long orderId = createOrderedOrder(admin, ids, componentId, 2);
+        data(putRule(rule(ids), admin, ruleBody("SN-", 4, "RANGE"), "*", null));
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        Future<ResponseEntity<Map>> one = pool.submit(() -> concurrentBatch(
+                admin, ids, orderId, "C1", ready, start));
+        Future<ResponseEntity<Map>> two = pool.submit(() -> concurrentBatch(
+                admin, ids, orderId, "C2", ready, start));
+        assertTrue(ready.await(5, TimeUnit.SECONDS));
+        start.countDown();
+
+        int success = 0;
+        int conflict = 0;
+        for (ResponseEntity<Map> response : List.of(one.get(10, TimeUnit.SECONDS),
+                two.get(10, TimeUnit.SECONDS))) {
+            if (response.getStatusCode().is2xxSuccessful()) {
+                success++;
+            } else if (response.getStatusCode() == HttpStatus.CONFLICT) {
+                conflict++;
+            }
+        }
+        pool.shutdownNow();
+        assertEquals(1, success);
+        assertEquals(1, conflict);
+
+        assertEquals(1, list(get(batches(ids, orderId), admin)).size());
+        Map<String, Object> order = data(get(orders(ids) + "/" + orderId, admin));
+        assertEquals("ORDERED", order.get("status"));
+        assertEquals(1, ((Number) order.get("producedQuantity")).intValue());
+    }
+
     private Long createProject(String token) {
         Map<String, Object> created = data(post("/api/projects", token,
                 Map.of("code", "BOM-" + System.nanoTime(), "name", "BOM 项目")));
@@ -401,6 +526,15 @@ class BomFabricationApiIntegrationTest {
                 + "/versions/" + ids.versionId() + "/fabrication-orders";
     }
 
+    private String rule(VersionIds ids) {
+        return "/api/projects/" + ids.projectId() + "/hardware-products/" + ids.productId()
+                + "/versions/" + ids.versionId() + "/serial-rule";
+    }
+
+    private String batches(VersionIds ids, Long orderId) {
+        return orders(ids) + "/" + orderId + "/batches";
+    }
+
     private VersionIds createDraftVersion(String token, Long projectId, String productCode) {
         Long productId = createProduct(token, projectId, productCode);
         Long versionId = createVersion(token, projectId, productId, "V1.0");
@@ -437,6 +571,56 @@ class BomFabricationApiIntegrationTest {
         }
         return Map.of("bomId", bomId, "orderNo", orderNo, "fabricatedAt", fabricatedAt,
                 "supplier", supplier, "quantity", quantity, "attachmentIds", attachmentIds);
+    }
+
+    private Long createOrderedOrder(String token, VersionIds ids, long componentId, int quantity) {
+        long bomId = createAndPublishBom(token, ids, componentId, "B1");
+        Map<String, Object> created = data(post(orders(ids), token, orderBody(
+                bomId, "FO-" + System.nanoTime(), "2026-01-01T00:00:00Z", "嘉立创", quantity)));
+        Long orderId = ((Number) created.get("id")).longValue();
+        data(postAction(orders(ids) + "/" + orderId + "/confirm", token, quoted(0)));
+        return orderId;
+    }
+
+    private Map<String, Object> ruleBody(String prefix, int digits, String mode) {
+        return Map.of("prefix", prefix, "digits", digits, "mode", mode);
+    }
+
+    private Map<String, Object> rangeBatchBody(String batchNo, int quantity, int start,
+                                               long ruleVersion) {
+        return Map.of("batchNo", batchNo, "quantity", quantity, "start", start,
+                "ruleVersion", ruleVersion);
+    }
+
+    private Map<String, Object> listBatchBody(String batchNo, int quantity,
+                                              List<Integer> numbers, long ruleVersion) {
+        return Map.of("batchNo", batchNo, "quantity", quantity, "numbers", numbers,
+                "ruleVersion", ruleVersion);
+    }
+
+    private ResponseEntity<Map> putRule(String path, String token, Map<String, Object> body,
+                                        String ifNoneMatch, String ifMatch) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("Idempotency-Key", idem());
+        if (ifNoneMatch != null) {
+            headers.set("If-None-Match", ifNoneMatch);
+        }
+        if (ifMatch != null) {
+            headers.set("If-Match", ifMatch);
+        }
+        return rest.exchange(path, HttpMethod.PUT, new HttpEntity<>(body, headers), Map.class);
+    }
+
+    private ResponseEntity<Map> concurrentBatch(String token, VersionIds ids, Long orderId,
+                                                String batchNo, CountDownLatch ready,
+                                                CountDownLatch start) throws Exception {
+        ready.countDown();
+        if (!start.await(10, TimeUnit.SECONDS)) {
+            throw new IllegalStateException("concurrent start timeout");
+        }
+        return post(batches(ids, orderId), token, rangeBatchBody(batchNo, 1, 8, 0));
     }
 
     private ResponseEntity<Map> uploadAttachment(String path, String token, String filename,

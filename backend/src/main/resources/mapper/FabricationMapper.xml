@@ -248,7 +248,7 @@
         SELECT <include refid="serialColumns"/>
         FROM lab_fabrication_serial
         WHERE batch_id = #{batchId}
-        ORDER BY serial_number
+        ORDER BY id
     </select>
 
 </mapper>
