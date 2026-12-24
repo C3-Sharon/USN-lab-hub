@@ -16,7 +16,11 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -235,6 +239,128 @@ class BomFabricationApiIntegrationTest {
                 HttpStatus.CONFLICT, "KEY_REUSED");
     }
 
+    @Test
+    void ownerCreatesConfirmsAndCancelsFabricationOrder() {
+        String admin = token(login("admin", "admin123"));
+        Long projectId = createProject(admin);
+        VersionIds ids = createPublishedVersion(admin, projectId, "CTRL-ORDER-1");
+        long componentId = insertComponent();
+        long bomId = createAndPublishBom(admin, ids, componentId, "B1");
+
+        Map<String, Object> created = data(post(orders(ids), admin, orderBody(
+                bomId, "FO-1", "2026-01-01T00:00:00Z", "嘉立创", 10)));
+        assertEquals("DRAFT", created.get("status"));
+        assertEquals(0, ((Number) created.get("producedQuantity")).intValue());
+        Long orderId = ((Number) created.get("id")).longValue();
+
+        List<Map<String, Object>> orders = list(get(orders(ids), admin));
+        assertEquals(1, orders.size());
+        assertEquals("FO-1", orders.get(0).get("orderNo"));
+
+        Map<String, Object> confirmed = data(postAction(
+                orders(ids) + "/" + orderId + "/confirm", admin, quoted(0)));
+        assertEquals("ORDERED", confirmed.get("status"));
+        assertEquals(1L, ((Number) confirmed.get("version")).longValue());
+
+        assertReason(postAction(orders(ids) + "/" + orderId + "/confirm", admin, quoted(1)),
+                HttpStatus.CONFLICT, "IMMUTABLE");
+        assertReason(postAction(orders(ids) + "/" + orderId + "/cancel", admin, quoted(1)),
+                HttpStatus.CONFLICT, "IMMUTABLE");
+
+        Map<String, Object> second = data(post(orders(ids), admin, orderBody(
+                bomId, "FO-2", "2026-01-01T00:00:00Z", "嘉立创", 1)));
+        Long secondId = ((Number) second.get("id")).longValue();
+        Map<String, Object> cancelled = data(postAction(
+                orders(ids) + "/" + secondId + "/cancel", admin, quoted(0)));
+        assertEquals("CANCELLED", cancelled.get("status"));
+    }
+
+    @Test
+    void orderRejectsUnpublishedBomFutureDateBadQuantityAndPseudoField() {
+        String admin = token(login("admin", "admin123"));
+        Long projectId = createProject(admin);
+        VersionIds ids = createPublishedVersion(admin, projectId, "CTRL-ORDER-2");
+        long componentId = insertComponent();
+
+        long draftBomId = createDraftBom(admin, ids, componentId, "B1");
+        assertReason(post(orders(ids), admin, orderBody(
+                        draftBomId, "FO-1", "2026-01-01T00:00:00Z", "嘉立创", 10)),
+                HttpStatus.CONFLICT, "VERSION_UNAVAILABLE");
+
+        long bomId = createAndPublishBom(admin, ids, componentId, "B2");
+        assertReason(post(orders(ids), admin, orderBody(
+                        bomId, "FO-2", "2999-01-01T00:00:00Z", "嘉立创", 10)),
+                HttpStatus.BAD_REQUEST, "INVALID_PARAMETER");
+        assertReason(post(orders(ids), admin, orderBody(
+                        bomId, "FO-3", "2026-01-01T00:00:00Z", "嘉立创", 0)),
+                HttpStatus.BAD_REQUEST, "INVALID_PARAMETER");
+
+        Map<String, Object> pseudo = new java.util.HashMap<>(orderBody(
+                bomId, "FO-4", "2026-01-01T00:00:00Z", "嘉立创", 10));
+        pseudo.put("producedQuantity", 5);
+        assertReason(post(orders(ids), admin, pseudo),
+                HttpStatus.BAD_REQUEST, "INVALID_PARAMETER");
+    }
+
+    @Test
+    void orderAcceptOnlyReadyAttachmentsFromSameVersion() {
+        String admin = token(login("admin", "admin123"));
+        Long projectId = createProject(admin);
+        VersionIds ids = createPublishedVersion(admin, projectId, "CTRL-ORDER-3");
+        long componentId = insertComponent();
+        long bomId = createAndPublishBom(admin, ids, componentId, "B1");
+
+        assertReason(post(orders(ids), admin, orderBody(
+                        bomId, "FO-1", "2026-01-01T00:00:00Z", "嘉立创", 1,
+                        List.of(999999L))),
+                HttpStatus.BAD_REQUEST, "INVALID_PARAMETER");
+
+        Map<String, Object> noAttachments = data(post(orders(ids), admin, orderBody(
+                bomId, "FO-2", "2026-01-01T00:00:00Z", "嘉立创", 1)));
+        assertEquals(List.of(), noAttachments.get("attachmentIds"));
+    }
+
+    @Test
+    void gerberUploadIsValidatedAndReadyAttachmentLinksToOrder() {
+        String admin = token(login("admin", "admin123"));
+        Long projectId = createProject(admin);
+        VersionIds ids = createDraftVersion(admin, projectId, "CTRL-GERBER-1");
+        long componentId = insertComponent();
+
+        String attachmentPath = "/api/projects/" + ids.projectId() + "/hardware-products/"
+                + ids.productId() + "/versions/" + ids.versionId() + "/attachments";
+        ResponseEntity<Map> uploaded = uploadAttachment(attachmentPath, admin, "board.gbr",
+                "GERBER", "G04 comment*\nM30*".getBytes(StandardCharsets.US_ASCII), quoted(0));
+        Map<String, Object> version = data(uploaded);
+        List<Map<String, Object>> attachments =
+                (List<Map<String, Object>>) version.get("attachments");
+        assertEquals(1, attachments.size());
+        Long mediaId = ((Number) attachments.get(0).get("mediaId")).longValue();
+
+        assertReason(uploadAttachment(attachmentPath, admin, "board.txt",
+                        "GERBER", "G04 comment*\nM30*".getBytes(StandardCharsets.US_ASCII),
+                        quoted(1)),
+                HttpStatus.UNSUPPORTED_MEDIA_TYPE, "MEDIA_TYPE_UNSUPPORTED");
+        assertReason(uploadAttachment(attachmentPath, admin, "board.gbr",
+                        "GERBER", "G04 missing end marker".getBytes(StandardCharsets.US_ASCII),
+                        quoted(1)),
+                HttpStatus.UNSUPPORTED_MEDIA_TYPE, "MEDIA_TYPE_UNSUPPORTED");
+
+        data(postAction("/api/projects/" + ids.projectId() + "/hardware-products/"
+                + ids.productId() + "/versions/" + ids.versionId() + "/publish",
+                admin, quoted(1)));
+        data(post("/api/projects/" + ids.projectId() + "/hardware-versions", admin,
+                Map.of("hardwareVersionId", ids.versionId())));
+        long bomId = createAndPublishBom(admin, ids, componentId, "B1");
+
+        Map<String, Object> created = data(post(orders(ids), admin, orderBody(
+                bomId, "FO-1", "2026-01-01T00:00:00Z", "嘉立创", 1, List.of(mediaId))));
+        List<?> createdAttachments = (List<?>) created.get("attachmentIds");
+        assertEquals(1, createdAttachments.size());
+        assertEquals(mediaId.longValue(),
+                ((Number) createdAttachments.get(0)).longValue());
+    }
+
     private Long createProject(String token) {
         Map<String, Object> created = data(post("/api/projects", token,
                 Map.of("code", "BOM-" + System.nanoTime(), "name", "BOM 项目")));
@@ -268,6 +394,69 @@ class BomFabricationApiIntegrationTest {
     private String boms(VersionIds ids) {
         return "/api/projects/" + ids.projectId() + "/hardware-products/" + ids.productId()
                 + "/versions/" + ids.versionId() + "/boms";
+    }
+
+    private String orders(VersionIds ids) {
+        return "/api/projects/" + ids.projectId() + "/hardware-products/" + ids.productId()
+                + "/versions/" + ids.versionId() + "/fabrication-orders";
+    }
+
+    private VersionIds createDraftVersion(String token, Long projectId, String productCode) {
+        Long productId = createProduct(token, projectId, productCode);
+        Long versionId = createVersion(token, projectId, productId, "V1.0");
+        return new VersionIds(projectId, productId, versionId);
+    }
+
+    private long createDraftBom(String token, VersionIds ids, long componentId,
+                               String bomVersion) {
+        Map<String, Object> created = data(post(boms(ids), token,
+                Map.of("bomVersion", bomVersion, "lines",
+                        List.of(Map.of("componentId", componentId, "quantity", 1,
+                                "unit", "PCS")))));
+        return ((Number) created.get("id")).longValue();
+    }
+
+    private long createAndPublishBom(String token, VersionIds ids, long componentId,
+                                     String bomVersion) {
+        long bomId = createDraftBom(token, ids, componentId, bomVersion);
+        data(postAction(boms(ids) + "/" + bomId + "/publish", token, quoted(0)));
+        return bomId;
+    }
+
+    private Map<String, Object> orderBody(long bomId, String orderNo, String fabricatedAt,
+                                          String supplier, int quantity) {
+        return orderBody(bomId, orderNo, fabricatedAt, supplier, quantity, null);
+    }
+
+    private Map<String, Object> orderBody(long bomId, String orderNo, String fabricatedAt,
+                                          String supplier, int quantity,
+                                          List<Long> attachmentIds) {
+        if (attachmentIds == null) {
+            return Map.of("bomId", bomId, "orderNo", orderNo, "fabricatedAt", fabricatedAt,
+                    "supplier", supplier, "quantity", quantity);
+        }
+        return Map.of("bomId", bomId, "orderNo", orderNo, "fabricatedAt", fabricatedAt,
+                "supplier", supplier, "quantity", quantity, "attachmentIds", attachmentIds);
+    }
+
+    private ResponseEntity<Map> uploadAttachment(String path, String token, String filename,
+                                                 String kind, byte[] bytes, String ifMatch) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+        headers.set("Idempotency-Key", idem());
+        if (ifMatch != null) {
+            headers.set("If-Match", ifMatch);
+        }
+        MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+        body.add("file", new ByteArrayResource(bytes) {
+            @Override
+            public String getFilename() {
+                return filename;
+            }
+        });
+        body.add("kind", kind);
+        return rest.exchange(path, HttpMethod.POST, new HttpEntity<>(body, headers), Map.class);
     }
 
     private long insertComponent() {

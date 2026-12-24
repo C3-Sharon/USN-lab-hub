@@ -1,21 +1,29 @@
 package com.usn.labhub.user.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.usn.labhub.user.common.utils.UserContext;
 import com.usn.labhub.user.domain.dto.fabrication.BomCreateDTO;
 import com.usn.labhub.user.domain.dto.fabrication.BomLineCreateDTO;
+import com.usn.labhub.user.domain.dto.fabrication.FabricationOrderCreateDTO;
 import com.usn.labhub.user.domain.entity.fabrication.HardwareBomLineRecord;
 import com.usn.labhub.user.domain.entity.fabrication.HardwareBomRecord;
+import com.usn.labhub.user.domain.entity.fabrication.FabricationOrderRecord;
 import com.usn.labhub.user.domain.entity.hardware.HardwareProductRecord;
 import com.usn.labhub.user.domain.entity.hardware.HardwareProjectContext;
 import com.usn.labhub.user.domain.entity.hardware.HardwareVersionRecord;
+import com.usn.labhub.user.domain.vo.fabrication.FabricationOrderVO;
 import com.usn.labhub.user.domain.vo.fabrication.HardwareBomLineVO;
 import com.usn.labhub.user.domain.vo.fabrication.HardwareBomVO;
+import com.usn.labhub.user.domain.vo.hardware.HardwareAttachmentVO;
 import com.usn.labhub.user.fabrication.FabricationApiException;
 import com.usn.labhub.user.fabrication.FabricationStateMachine;
 import com.usn.labhub.user.hardware.HardwareAccessPolicy;
 import com.usn.labhub.user.hardware.HardwareStateMachine;
 import com.usn.labhub.user.hardware.HardwareSupport;
 import com.usn.labhub.user.mapper.FabricationMapper;
+import com.usn.labhub.user.mapper.HardwareMediaMapper;
 import com.usn.labhub.user.mapper.HardwareMapper;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -23,32 +31,46 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.regex.Pattern;
 
 @Service
 public class FabricationService {
 
     private static final Pattern CODE_PATTERN = Pattern.compile("^[A-Za-z0-9._-]{1,40}$");
+    private static final DateTimeFormatter UTC_FORMATTER =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'");
     private static final Set<String> READ_ONLY_PROJECT_STATUSES =
             Set.of("PAUSED", "COMPLETED", "ARCHIVED");
 
     private final HardwareMapper hardwareMapper;
     private final FabricationMapper fabricationMapper;
+    private final HardwareMediaMapper mediaMapper;
     private final HardwareAccessPolicy accessPolicy;
     private final HardwareSupport support;
+    private final ObjectMapper objectMapper;
 
     public FabricationService(HardwareMapper hardwareMapper, FabricationMapper fabricationMapper,
-                              HardwareAccessPolicy accessPolicy, HardwareSupport support) {
+                              HardwareMediaMapper mediaMapper, HardwareAccessPolicy accessPolicy,
+                              HardwareSupport support, ObjectMapper objectMapper) {
         this.hardwareMapper = hardwareMapper;
         this.fabricationMapper = fabricationMapper;
+        this.mediaMapper = mediaMapper;
         this.accessPolicy = accessPolicy;
         this.support = support;
+        this.objectMapper = objectMapper;
     }
 
     public List<HardwareBomVO> listBoms(Long projectId, Long productId, Long versionId) {
@@ -136,6 +158,154 @@ public class FabricationService {
                     }
                     return toBomVO(fabricationMapper.selectBomById(bomId), projectId);
                 });
+    }
+
+    public List<FabricationOrderVO> listOrders(Long projectId, Long productId, Long versionId) {
+        requireReadContext(projectId);
+        requireVersionChain(projectId, productId, versionId, false);
+        return fabricationMapper.selectOrdersByVersion(versionId).stream()
+                .map(order -> toOrderVO(order, projectId))
+                .toList();
+    }
+
+    public FabricationOrderVO getOrder(Long projectId, Long productId, Long versionId,
+                                       Long orderId) {
+        requireReadContext(projectId);
+        requireVersionChain(projectId, productId, versionId, false);
+        FabricationOrderRecord order = fabricationMapper.selectOrderById(orderId);
+        if (order == null || !versionId.equals(order.getHardwareVersionId())) {
+            throw FabricationApiException.notFound();
+        }
+        return toOrderVO(order, projectId);
+    }
+
+    @Transactional
+    public Map<String, Object> createOrder(Long projectId, Long productId, Long versionId,
+                                           FabricationOrderCreateDTO request,
+                                           String idempotencyKey) {
+        requireManageContext(projectId);
+        return support.idempotent("W51_CREATE_ORDER", idempotencyKey, request, () -> {
+            Long actorId = requiredUserId();
+            requireVersionChain(projectId, productId, versionId, true);
+
+            HardwareBomRecord bom = fabricationMapper.selectBomById(request.getBomId());
+            if (bom == null || !versionId.equals(bom.getHardwareVersionId())
+                    || !FabricationStateMachine.BOM_PUBLISHED.equals(bom.getStatus())) {
+                throw FabricationApiException.versionUnavailable();
+            }
+            Integer quantity = request.getQuantity();
+            if (quantity == null || quantity < 1 || quantity > 10000) {
+                throw FabricationApiException.invalidParameter("数量须在 1..10000");
+            }
+            String supplier = trimToNull(request.getSupplier());
+            if (supplier == null) {
+                throw FabricationApiException.invalidParameter("供应商不能为空");
+            }
+            String orderNo = request.getOrderNo().trim();
+            String normalizedOrderNo = normalizeCode(orderNo);
+            LocalDateTime fabricatedAt = parseFabricatedAt(request.getFabricatedAt());
+            List<Long> attachmentIds = validateAttachments(versionId, request.getAttachmentIds());
+
+            LocalDateTime now = LocalDateTime.now();
+            FabricationOrderRecord order = new FabricationOrderRecord();
+            order.setProjectId(projectId);
+            order.setHardwareVersionId(versionId);
+            order.setBomId(request.getBomId());
+            order.setOrderNo(orderNo);
+            order.setNormalizedOrderNo(normalizedOrderNo);
+            order.setFabricatedAt(fabricatedAt);
+            order.setSupplier(supplier);
+            order.setQuantity(quantity);
+            order.setProducedQuantity(0);
+            order.setAttachmentIdsJson(writeListJson(attachmentIds));
+            order.setStatus(FabricationStateMachine.ORDER_DRAFT);
+            order.setVersion(0L);
+            order.setCreatedBy(actorId);
+            order.setUpdatedBy(actorId);
+            order.setCreateTime(now);
+            order.setUpdateTime(now);
+            try {
+                fabricationMapper.insertOrder(order);
+            } catch (DuplicateKeyException exception) {
+                throw FabricationApiException.duplicate();
+            }
+            return toOrderVO(order, projectId);
+        });
+    }
+
+    @Transactional
+    public Map<String, Object> confirmOrder(Long projectId, Long productId, Long versionId,
+                                            Long orderId, String idempotencyKey, String ifMatch) {
+        return transitionOrder(projectId, productId, versionId, orderId, idempotencyKey, ifMatch,
+                FabricationStateMachine.ORDER_ORDERED);
+    }
+
+    @Transactional
+    public Map<String, Object> cancelOrder(Long projectId, Long productId, Long versionId,
+                                           Long orderId, String idempotencyKey, String ifMatch) {
+        return transitionOrder(projectId, productId, versionId, orderId, idempotencyKey, ifMatch,
+                FabricationStateMachine.ORDER_CANCELLED);
+    }
+
+    private Map<String, Object> transitionOrder(Long projectId, Long productId, Long versionId,
+                                                Long orderId, String idempotencyKey, String ifMatch,
+                                                String toStatus) {
+        requirePrivilegedContext(projectId);
+        return support.idempotent("W51_TRANSITION_ORDER_" + toStatus, idempotencyKey,
+                Map.of("orderId", orderId), () -> {
+                    Long actorId = requiredUserId();
+                    requireVersionChain(projectId, productId, versionId, true);
+                    FabricationOrderRecord order = fabricationMapper.selectOrderForUpdate(orderId);
+                    if (order == null || !versionId.equals(order.getHardwareVersionId())) {
+                        throw FabricationApiException.notFound();
+                    }
+                    support.requireIfMatch(ifMatch, order.getVersion());
+                    if (!FabricationStateMachine.ORDER_DRAFT.equals(order.getStatus())) {
+                        throw FabricationApiException.immutable();
+                    }
+                    int updated = fabricationMapper.updateOrderStatus(
+                            orderId, order.getVersion(),
+                            FabricationStateMachine.ORDER_DRAFT, toStatus,
+                            actorId, LocalDateTime.now());
+                    if (updated != 1) {
+                        throw FabricationApiException.staleVersion();
+                    }
+                    return toOrderVO(fabricationMapper.selectOrderById(orderId), projectId);
+                });
+    }
+
+    private List<Long> validateAttachments(Long versionId, List<Long> attachmentIds) {
+        if (attachmentIds == null || attachmentIds.isEmpty()) {
+            return List.of();
+        }
+        Set<Long> readyIds = mediaMapper.selectReadyAttachments(versionId).stream()
+                .map(HardwareAttachmentVO::getMediaId)
+                .collect(Collectors.toSet());
+        LinkedHashSet<Long> deduped = new LinkedHashSet<>();
+        for (Long mediaId : attachmentIds) {
+            if (mediaId == null || !readyIds.contains(mediaId)) {
+                throw FabricationApiException.invalidParameter("附件不存在或不可用");
+            }
+            deduped.add(mediaId);
+        }
+        return new ArrayList<>(deduped);
+    }
+
+    private LocalDateTime parseFabricatedAt(String value) {
+        String trimmed = value == null ? "" : value.trim();
+        if (trimmed.isEmpty()) {
+            throw FabricationApiException.invalidParameter("打板时间不能为空");
+        }
+        try {
+            OffsetDateTime offset = OffsetDateTime.parse(trimmed);
+            Instant instant = offset.toInstant();
+            if (instant.isAfter(Instant.now())) {
+                throw FabricationApiException.invalidParameter("打板时间不能晚于当前时间");
+            }
+            return instant.atZone(ZoneOffset.UTC).toLocalDateTime();
+        } catch (DateTimeParseException exception) {
+            throw FabricationApiException.invalidParameter("打板时间格式错误");
+        }
     }
 
     private List<BomLineCreateDTO> validateLines(BomCreateDTO request) {
@@ -277,6 +447,46 @@ public class FabricationService {
         vo.setDesignators(line.getDesignators());
         vo.setNote(line.getNote());
         return vo;
+    }
+
+    private FabricationOrderVO toOrderVO(FabricationOrderRecord order, Long projectId) {
+        FabricationOrderVO vo = new FabricationOrderVO();
+        vo.setId(order.getId());
+        vo.setProjectId(projectId);
+        vo.setHardwareVersionId(order.getHardwareVersionId());
+        vo.setBomId(order.getBomId());
+        vo.setOrderNo(order.getOrderNo());
+        vo.setFabricatedAt(formatUtc(order.getFabricatedAt()));
+        vo.setSupplier(order.getSupplier());
+        vo.setQuantity(order.getQuantity());
+        vo.setProducedQuantity(order.getProducedQuantity());
+        vo.setStatus(order.getStatus());
+        vo.setVersion(order.getVersion());
+        vo.setAttachmentIds(parseListJson(order.getAttachmentIdsJson()));
+        return vo;
+    }
+
+    private String formatUtc(LocalDateTime value) {
+        return value == null ? null : value.format(UTC_FORMATTER);
+    }
+
+    private String writeListJson(List<Long> ids) {
+        try {
+            return objectMapper.writeValueAsString(ids);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Cannot serialize id list", exception);
+        }
+    }
+
+    private List<Long> parseListJson(String value) {
+        if (value == null || value.isBlank()) {
+            return List.of();
+        }
+        try {
+            return objectMapper.readValue(value, new TypeReference<>() { });
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Cannot parse id list", exception);
+        }
     }
 
     private Long requiredUserId() {

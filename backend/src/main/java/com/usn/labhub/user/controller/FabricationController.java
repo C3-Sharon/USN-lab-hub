@@ -2,6 +2,8 @@ package com.usn.labhub.user.controller;
 
 import com.usn.labhub.user.common.result.Result;
 import com.usn.labhub.user.domain.dto.fabrication.BomCreateDTO;
+import com.usn.labhub.user.domain.dto.fabrication.FabricationOrderCreateDTO;
+import com.usn.labhub.user.domain.vo.fabrication.FabricationOrderVO;
 import com.usn.labhub.user.domain.vo.fabrication.HardwareBomVO;
 import com.usn.labhub.user.service.FabricationService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -72,5 +74,61 @@ public class FabricationController {
             @RequestHeader(value = "If-Match", required = false) String ifMatch) {
         return Result.success(service.publishBom(
                 projectId, productId, versionId, bomId, idempotencyKey, ifMatch));
+    }
+
+    @GetMapping("/fabrication-orders")
+    @Operation(summary = "打板单列表")
+    public Result<List<FabricationOrderVO>> orders(@PathVariable Long projectId,
+                                                   @PathVariable Long productId,
+                                                   @PathVariable Long versionId) {
+        return Result.success(service.listOrders(projectId, productId, versionId));
+    }
+
+    @PostMapping("/fabrication-orders")
+    @Operation(summary = "创建打板单")
+    public ResponseEntity<Result<Map<String, Object>>> createOrder(
+            @PathVariable Long projectId,
+            @PathVariable Long productId,
+            @PathVariable Long versionId,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @Valid @RequestBody FabricationOrderCreateDTO request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(Result.success(service.createOrder(
+                        projectId, productId, versionId, request, idempotencyKey)));
+    }
+
+    @GetMapping("/fabrication-orders/{orderId}")
+    @Operation(summary = "打板单详情")
+    public Result<FabricationOrderVO> order(@PathVariable Long projectId,
+                                            @PathVariable Long productId,
+                                            @PathVariable Long versionId,
+                                            @PathVariable Long orderId) {
+        return Result.success(service.getOrder(projectId, productId, versionId, orderId));
+    }
+
+    @PostMapping("/fabrication-orders/{orderId}/confirm")
+    @Operation(summary = "确认打板单")
+    public Result<Map<String, Object>> confirmOrder(
+            @PathVariable Long projectId,
+            @PathVariable Long productId,
+            @PathVariable Long versionId,
+            @PathVariable Long orderId,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch) {
+        return Result.success(service.confirmOrder(
+                projectId, productId, versionId, orderId, idempotencyKey, ifMatch));
+    }
+
+    @PostMapping("/fabrication-orders/{orderId}/cancel")
+    @Operation(summary = "取消打板单")
+    public Result<Map<String, Object>> cancelOrder(
+            @PathVariable Long projectId,
+            @PathVariable Long productId,
+            @PathVariable Long versionId,
+            @PathVariable Long orderId,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch) {
+        return Result.success(service.cancelOrder(
+                projectId, productId, versionId, orderId, idempotencyKey, ifMatch));
     }
 }
