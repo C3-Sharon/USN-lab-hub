@@ -57,4 +57,9 @@ public class FabricationApiException extends RuntimeException {
         return new FabricationApiException(HttpStatus.CONFLICT, "QUANTITY_EXCEEDED",
                 "超过单据余量");
     }
+
+    public static FabricationApiException transactionFailed() {
+        return new FabricationApiException(HttpStatus.INTERNAL_SERVER_ERROR,
+                "FABRICATION_TRANSACTION_FAILED", "打板批次事务异常");
+    }
 }

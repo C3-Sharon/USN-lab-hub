@@ -33,6 +33,7 @@ import com.usn.labhub.user.mapper.FabricationMapper;
 import com.usn.labhub.user.mapper.HardwareMediaMapper;
 import com.usn.labhub.user.mapper.HardwareMapper;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -45,6 +46,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -69,16 +71,19 @@ public class FabricationService {
     private final HardwareAccessPolicy accessPolicy;
     private final HardwareSupport support;
     private final ObjectMapper objectMapper;
+    private final Environment environment;
 
     public FabricationService(HardwareMapper hardwareMapper, FabricationMapper fabricationMapper,
                               HardwareMediaMapper mediaMapper, HardwareAccessPolicy accessPolicy,
-                              HardwareSupport support, ObjectMapper objectMapper) {
+                              HardwareSupport support, ObjectMapper objectMapper,
+                              Environment environment) {
         this.hardwareMapper = hardwareMapper;
         this.fabricationMapper = fabricationMapper;
         this.mediaMapper = mediaMapper;
         this.accessPolicy = accessPolicy;
         this.support = support;
         this.objectMapper = objectMapper;
+        this.environment = environment;
     }
 
     public List<HardwareBomVO> listBoms(Long projectId, Long productId, Long versionId) {
@@ -473,6 +478,7 @@ public class FabricationService {
             } catch (DuplicateKeyException exception) {
                 throw FabricationApiException.serialConflict();
             }
+            failIfConfigured("AFTER_FIRST_SERIAL");
 
             int updated = fabricationMapper.updateOrderProduced(
                     orderId, order.getVersion(), newProduced, toStatus, actorId, now);
@@ -531,6 +537,14 @@ public class FabricationService {
 
     private String serialValue(String prefix, int digits, int number) {
         return prefix + String.format("%0" + digits + "d", number);
+    }
+
+    private void failIfConfigured(String point) {
+        String configured = environment.getProperty("usnhub.fabrication.test-fault-point");
+        if (Arrays.asList(environment.getActiveProfiles()).contains("test")
+                && point.equals(configured)) {
+            throw FabricationApiException.transactionFailed();
+        }
     }
 
     private HardwareFabricationRuleVO toRuleVO(HardwareFabricationRuleRecord rule,
