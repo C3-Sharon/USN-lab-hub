@@ -1,0 +1,240 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.usn.labhub.user.mapper.FabricationMapper">
+
+    <sql id="bomColumns">
+        id, hardware_version_id AS hardwareVersionId,
+        bom_version AS bomVersion, normalized_bom_version AS normalizedBomVersion,
+        status, version, created_by AS createdBy, create_time AS createTime,
+        updated_by AS updatedBy, update_time AS updateTime
+    </sql>
+
+    <sql id="bomLineColumns">
+        id, bom_id AS bomId, component_id AS componentId, quantity, unit,
+        designators, note, create_time AS createTime, update_time AS updateTime
+    </sql>
+
+    <sql id="orderColumns">
+        id, project_id AS projectId, hardware_version_id AS hardwareVersionId,
+        bom_id AS bomId, order_no AS orderNo, normalized_order_no AS normalizedOrderNo,
+        fabricated_at AS fabricatedAt, supplier, quantity,
+        produced_quantity AS producedQuantity, attachment_ids_json AS attachmentIdsJson,
+        status, version, created_by AS createdBy, create_time AS createTime,
+        updated_by AS updatedBy, update_time AS updateTime
+    </sql>
+
+    <sql id="ruleColumns">
+        id, hardware_version_id AS hardwareVersionId, prefix, digits, mode, locked,
+        version, created_by AS createdBy, create_time AS createTime,
+        updated_by AS updatedBy, update_time AS updateTime
+    </sql>
+
+    <sql id="batchColumns">
+        id, project_id AS projectId, hardware_version_id AS hardwareVersionId,
+        fabrication_order_id AS fabricationOrderId, rule_id AS ruleId,
+        batch_no AS batchNo, normalized_batch_no AS normalizedBatchNo,
+        quantity, start, numbers_json AS numbersJson, status, version,
+        created_by AS createdBy, create_time AS createTime,
+        updated_by AS updatedBy, update_time AS updateTime
+    </sql>
+
+    <sql id="serialColumns">
+        id, batch_id AS batchId, hardware_version_id AS hardwareVersionId,
+        serial, serial_number AS serialNumber, created_by AS createdBy,
+        create_time AS createTime
+    </sql>
+
+    <insert id="insertBom" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO lab_hardware_bom(
+            hardware_version_id, bom_version, normalized_bom_version, status, version,
+            created_by, create_time, updated_by, update_time
+        ) VALUES(
+            #{hardwareVersionId}, #{bomVersion}, #{normalizedBomVersion}, #{status}, #{version},
+            #{createdBy}, #{createTime}, #{updatedBy}, #{updateTime}
+        )
+    </insert>
+
+    <select id="selectBomById" resultType="com.usn.labhub.user.domain.entity.fabrication.HardwareBomRecord">
+        SELECT <include refid="bomColumns"/>
+        FROM lab_hardware_bom WHERE id = #{id}
+    </select>
+
+    <select id="selectBomForUpdate" resultType="com.usn.labhub.user.domain.entity.fabrication.HardwareBomRecord">
+        SELECT <include refid="bomColumns"/>
+        FROM lab_hardware_bom WHERE id = #{id} FOR UPDATE
+    </select>
+
+    <select id="selectBomsByVersion" resultType="com.usn.labhub.user.domain.entity.fabrication.HardwareBomRecord">
+        SELECT <include refid="bomColumns"/>
+        FROM lab_hardware_bom
+        WHERE hardware_version_id = #{hardwareVersionId}
+        ORDER BY id
+    </select>
+
+    <update id="updateBomStatus">
+        UPDATE lab_hardware_bom
+        SET status = #{toStatus},
+            version = version + 1,
+            updated_by = #{actorId},
+            update_time = #{now}
+        WHERE id = #{id}
+          AND version = #{version}
+          AND status = #{fromStatus}
+    </update>
+
+    <insert id="insertBomLine" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO lab_hardware_bom_line(
+            bom_id, component_id, quantity, unit, designators, note, create_time, update_time
+        ) VALUES(
+            #{bomId}, #{componentId}, #{quantity}, #{unit}, #{designators}, #{note},
+            #{createTime}, #{updateTime}
+        )
+    </insert>
+
+    <select id="selectBomLinesByBom" resultType="com.usn.labhub.user.domain.entity.fabrication.HardwareBomLineRecord">
+        SELECT <include refid="bomLineColumns"/>
+        FROM lab_hardware_bom_line
+        WHERE bom_id = #{bomId}
+        ORDER BY id
+    </select>
+
+    <insert id="insertOrder" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO lab_fabrication_order(
+            project_id, hardware_version_id, bom_id, order_no, normalized_order_no,
+            fabricated_at, supplier, quantity, produced_quantity, attachment_ids_json,
+            status, version, created_by, create_time, updated_by, update_time
+        ) VALUES(
+            #{projectId}, #{hardwareVersionId}, #{bomId}, #{orderNo}, #{normalizedOrderNo},
+            #{fabricatedAt}, #{supplier}, #{quantity}, #{producedQuantity}, #{attachmentIdsJson},
+            #{status}, #{version}, #{createdBy}, #{createTime}, #{updatedBy}, #{updateTime}
+        )
+    </insert>
+
+    <select id="selectOrderById" resultType="com.usn.labhub.user.domain.entity.fabrication.FabricationOrderRecord">
+        SELECT <include refid="orderColumns"/>
+        FROM lab_fabrication_order WHERE id = #{id}
+    </select>
+
+    <select id="selectOrderForUpdate" resultType="com.usn.labhub.user.domain.entity.fabrication.FabricationOrderRecord">
+        SELECT <include refid="orderColumns"/>
+        FROM lab_fabrication_order WHERE id = #{id} FOR UPDATE
+    </select>
+
+    <select id="selectOrdersByVersion" resultType="com.usn.labhub.user.domain.entity.fabrication.FabricationOrderRecord">
+        SELECT <include refid="orderColumns"/>
+        FROM lab_fabrication_order
+        WHERE hardware_version_id = #{hardwareVersionId}
+        ORDER BY id
+    </select>
+
+    <update id="updateOrderStatus">
+        UPDATE lab_fabrication_order
+        SET status = #{toStatus},
+            version = version + 1,
+            updated_by = #{actorId},
+            update_time = #{now}
+        WHERE id = #{id}
+          AND version = #{version}
+          AND status = #{fromStatus}
+    </update>
+
+    <update id="updateOrderProduced">
+        UPDATE lab_fabrication_order
+        SET produced_quantity = #{producedQuantity},
+            status = #{toStatus},
+            version = version + 1,
+            updated_by = #{actorId},
+            update_time = #{now}
+        WHERE id = #{id}
+          AND version = #{version}
+    </update>
+
+    <insert id="insertRule" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO lab_hardware_fabrication_rule(
+            hardware_version_id, prefix, digits, mode, locked, version,
+            created_by, create_time, updated_by, update_time
+        ) VALUES(
+            #{hardwareVersionId}, #{prefix}, #{digits}, #{mode}, #{locked}, #{version},
+            #{createdBy}, #{createTime}, #{updatedBy}, #{updateTime}
+        )
+    </insert>
+
+    <select id="selectRuleById" resultType="com.usn.labhub.user.domain.entity.fabrication.HardwareFabricationRuleRecord">
+        SELECT <include refid="ruleColumns"/>
+        FROM lab_hardware_fabrication_rule WHERE id = #{id}
+    </select>
+
+    <select id="selectRuleByVersion" resultType="com.usn.labhub.user.domain.entity.fabrication.HardwareFabricationRuleRecord">
+        SELECT <include refid="ruleColumns"/>
+        FROM lab_hardware_fabrication_rule WHERE hardware_version_id = #{hardwareVersionId}
+    </select>
+
+    <select id="selectRuleByVersionForUpdate" resultType="com.usn.labhub.user.domain.entity.fabrication.HardwareFabricationRuleRecord">
+        SELECT <include refid="ruleColumns"/>
+        FROM lab_hardware_fabrication_rule WHERE hardware_version_id = #{hardwareVersionId} FOR UPDATE
+    </select>
+
+    <update id="updateRule">
+        UPDATE lab_hardware_fabrication_rule
+        SET prefix = #{prefix},
+            digits = #{digits},
+            mode = #{mode},
+            version = version + 1,
+            updated_by = #{actorId},
+            update_time = #{now}
+        WHERE id = #{id}
+          AND version = #{version}
+          AND locked = 0
+    </update>
+
+    <update id="lockRule">
+        UPDATE lab_hardware_fabrication_rule
+        SET locked = 1,
+            version = version + 1,
+            updated_by = #{actorId},
+            update_time = #{now}
+        WHERE id = #{id}
+          AND version = #{version}
+          AND locked = 0
+    </update>
+
+    <insert id="insertBatch" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO lab_fabrication_batch(
+            project_id, hardware_version_id, fabrication_order_id, rule_id,
+            batch_no, normalized_batch_no, quantity, start, numbers_json,
+            status, version, created_by, create_time, updated_by, update_time
+        ) VALUES(
+            #{projectId}, #{hardwareVersionId}, #{fabricationOrderId}, #{ruleId},
+            #{batchNo}, #{normalizedBatchNo}, #{quantity}, #{start}, #{numbersJson},
+            #{status}, #{version}, #{createdBy}, #{createTime}, #{updatedBy}, #{updateTime}
+        )
+    </insert>
+
+    <select id="selectBatchById" resultType="com.usn.labhub.user.domain.entity.fabrication.FabricationBatchRecord">
+        SELECT <include refid="batchColumns"/>
+        FROM lab_fabrication_batch WHERE id = #{id}
+    </select>
+
+    <select id="selectBatchesByOrder" resultType="com.usn.labhub.user.domain.entity.fabrication.FabricationBatchRecord">
+        SELECT <include refid="batchColumns"/>
+        FROM lab_fabrication_batch
+        WHERE fabrication_order_id = #{fabricationOrderId}
+        ORDER BY id
+    </select>
+
+    <insert id="insertSerial" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO lab_fabrication_serial(
+            batch_id, hardware_version_id, serial, serial_number, created_by, create_time
+        ) VALUES(
+            #{batchId}, #{hardwareVersionId}, #{serial}, #{serialNumber}, #{createdBy}, #{createTime}
+        )
+    </insert>
+
+    <select id="selectSerialsByBatch" resultType="com.usn.labhub.user.domain.entity.fabrication.FabricationSerialRecord">
+        SELECT <include refid="serialColumns"/>
+        FROM lab_fabrication_serial
+        WHERE batch_id = #{batchId}
+        ORDER BY serial_number
+    </select>
+
+</mapper>
