@@ -32,6 +32,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -51,7 +52,9 @@ public class HardwareService {
             "PCB", "application/pdf",
             "FIRMWARE", "application/octet-stream",
             "PLACEMENT", "text/csv",
-            "IMAGE", "image/jpeg");
+            "IMAGE", "image/jpeg",
+            "GERBER", "application/octet-stream",
+            "STENCIL", "application/octet-stream");
 
     private final HardwareMapper mapper;
     private final HardwareAccessPolicy accessPolicy;
@@ -431,6 +434,9 @@ public class HardwareService {
             throw HardwareApiException.invalidParameter("版本附件 kind 非法");
         }
         byte[] bytes = readBytes(file);
+        if ("GERBER".equals(normalizedKind) || "STENCIL".equals(normalizedKind)) {
+            validateGerber(file, bytes);
+        }
         Map<String, Object> digestRequest = Map.of(
                 "kind", normalizedKind,
                 "filename", file.getOriginalFilename(),
@@ -443,8 +449,14 @@ public class HardwareService {
                 throw HardwareApiException.immutable();
             }
 
-            PreparedMedia prepared = "IMAGE".equals(normalizedKind)
-                    ? prepareImage(file) : prepareAttachment(file, normalizedKind);
+            PreparedMedia prepared;
+            if ("IMAGE".equals(normalizedKind)) {
+                prepared = prepareImage(file);
+            } else if ("GERBER".equals(normalizedKind) || "STENCIL".equals(normalizedKind)) {
+                prepared = prepareGerber(file);
+            } else {
+                prepared = prepareAttachment(file, normalizedKind);
+            }
             boolean retained = false;
             try {
                 MediaObjectRecord media = newMedia("HARDWARE_VERSION", versionId,
@@ -592,6 +604,40 @@ public class HardwareService {
             throw mapStorageException(exception);
         } catch (IOException exception) {
             throw HardwareApiException.mediaStorageFailed();
+        }
+    }
+
+    private PreparedMedia prepareGerber(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw HardwareApiException.mediaTypeUnsupported();
+        }
+        try {
+            var staged = storage.stage(file.getInputStream(), ATTACHMENT_MAX_BYTES);
+            CommittedMedia committed = storage.commitRaw(staged,
+                    new MediaUploadDescriptor(file.getOriginalFilename(), "application/octet-stream"));
+            return new PreparedMedia(file.getOriginalFilename().trim(), committed);
+        } catch (MediaStorageException exception) {
+            throw mapStorageException(exception);
+        } catch (IOException exception) {
+            throw HardwareApiException.mediaStorageFailed();
+        }
+    }
+
+    private void validateGerber(MultipartFile file, byte[] bytes) {
+        String filename = file.getOriginalFilename();
+        if (filename == null || !filename.toLowerCase().endsWith(".gbr")) {
+            throw HardwareApiException.mediaTypeUnsupported();
+        }
+        for (byte value : bytes) {
+            if (value < 0) {
+                throw HardwareApiException.mediaTypeUnsupported();
+            }
+        }
+        String content = new String(bytes, StandardCharsets.US_ASCII).trim();
+        boolean hasEndMarker = content.endsWith("M02") || content.endsWith("M30")
+                || content.endsWith("M02*") || content.endsWith("M30*");
+        if (content.isEmpty() || !hasEndMarker) {
+            throw HardwareApiException.mediaTypeUnsupported();
         }
     }
 
