@@ -12,7 +12,9 @@
     "test:w46": "node src/api/__tests__/w46-contract-test.mjs",
     "test:w47": "node src/api/__tests__/w47-contract-test.mjs",
     "test:w49": "node src/api/__tests__/w49-contract-test.mjs",
-    "test:w50": "node src/api/__tests__/w50-contract-test.mjs"
+    "test:w50": "node src/api/__tests__/w50-contract-test.mjs",
+    "test:w51": "node src/api/__tests__/w51-contract-test.mjs",
+    "test:w51:ui": "node src/__tests__/w51-ui-permission-test.mjs"
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.1",

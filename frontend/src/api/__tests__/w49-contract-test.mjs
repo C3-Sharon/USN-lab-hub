@@ -99,7 +99,8 @@ const run = async () => {
   await test('枚举与元数据符合冻结契约', () => {
     assert.deepEqual(Object.keys(api.PRODUCT_STATUS).sort(), ['ACTIVE', 'ARCHIVED'])
     assert.deepEqual(Object.keys(api.VERSION_STATUS).sort(), ['DEPRECATED', 'DRAFT', 'PUBLISHED'])
-    assert.deepEqual(Object.keys(api.ATTACHMENT_KIND).sort(), ['FIRMWARE', 'IMAGE', 'PCB', 'PLACEMENT', 'SCHEMATIC'])
+    // W51 BOM_FABRICATION_API §3/§4 扩展 GERBER/STENCIL（仅版本草稿可上传）
+    assert.deepEqual(Object.keys(api.ATTACHMENT_KIND).sort(), ['FIRMWARE', 'GERBER', 'IMAGE', 'PCB', 'PLACEMENT', 'SCHEMATIC', 'STENCIL'])
     assert.equal(api.productStatusMeta('ACTIVE').label, '启用')
     assert.equal(api.versionStatusMeta('PUBLISHED').label, '已发布')
     assert.equal(api.attachmentKindMeta('PCB').label, 'PCB')

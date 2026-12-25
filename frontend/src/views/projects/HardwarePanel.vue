@@ -90,8 +90,9 @@
             </template>
           </el-table-column>
           <el-table-column label="版本" prop="version" width="70" />
-          <el-table-column label="操作" width="160" fixed="right">
+          <el-table-column label="操作" width="220" fixed="right">
             <template #default="{ row }">
+              <el-button link type="primary" size="small" @click.stop="openTrace(row)">追溯</el-button>
               <el-button v-if="canDecide && row.status === VERSION_STATUS.DRAFT" link type="primary" size="small" @click.stop="publishVersion(row)">发布</el-button>
               <el-button v-if="canDecide && row.status === VERSION_STATUS.PUBLISHED" link type="warning" size="small" @click.stop="deprecateVersion(row)">废弃</el-button>
             </template>
@@ -210,6 +211,20 @@
         <el-button type="primary" :loading="saving" @click="saveLink">选用</el-button>
       </template>
     </el-dialog>
+
+    <FabricationTracePanel
+      v-model="traceVisible"
+      :project-id="project.id"
+      :product-id="detailProduct?.id || ''"
+      :version-id="traceVersion?.id || ''"
+      :version-no="traceVersion?.versionNo || ''"
+      :version-status="traceVersion?.status || ''"
+      :project-role="myRole"
+      :product-status="detailProduct?.status || 'ACTIVE'"
+      :project-status="project.status || ''"
+      :version-linked="isVersionLinked(traceVersion)"
+      :attachments="traceVersion?.attachments || []"
+    />
   </div>
 </template>
 
@@ -218,6 +233,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Picture, Upload } from '@element-plus/icons-vue'
 import RegionState from '@/components/RegionState.vue'
+import FabricationTracePanel from './FabricationTracePanel.vue'
 import {
   listHardwareProducts,
   createHardwareProduct,
@@ -269,6 +285,10 @@ const detailLinks = ref([])
 const selectedVersion = ref(null)
 const imageUrls = reactive({})
 const attachmentKind = ref('PCB')
+
+// W51 追溯：从版本行进入 BOM / 打板单 / 规则 / 裸板批次
+const traceVisible = ref(false)
+const traceVersion = ref(null)
 
 const productDialogVisible = ref(false)
 const editingProduct = ref(null)
@@ -450,6 +470,17 @@ async function saveVersion() {
 
 function selectVersion(row) {
   selectedVersion.value = row
+}
+
+function openTrace(row) {
+  traceVersion.value = row
+  traceVisible.value = true
+}
+
+// 版本是否已显式关联本项目（W49 选用清单，HardwareLinkVO.hardwareVersionId）
+function isVersionLinked(version) {
+  if (!version) return false
+  return detailLinks.value.some((l) => Number(l.hardwareVersionId) === Number(version.id))
 }
 
 async function publishVersion(row) {
