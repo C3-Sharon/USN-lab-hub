@@ -26,12 +26,13 @@ public class LocalMediaStorageAdapter implements MediaStoragePort {
     static final long MAX_BYTES = 5L * 1024 * 1024;
     private static final int BUFFER_SIZE = 8192;
     private static final Pattern OBJECT_KEY = Pattern.compile(
-            "^(original|display)/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(jpg|jpeg|png|pdf|bin|csv)$");
+            "^(original|display)/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(jpg|jpeg|png|pdf|bin|csv|gbr)$");
     private static final Set<String> ALLOWED_PREFIXES = Set.of("original", "display");
     private static final Map<String, String> RAW_CONTENT_TYPES = Map.of(
             "pdf", "application/pdf",
             "bin", "application/octet-stream",
-            "csv", "text/csv");
+            "csv", "text/csv",
+            "gbr", "application/octet-stream");
 
     private final Path root;
     private final Path stagingDirectory;
