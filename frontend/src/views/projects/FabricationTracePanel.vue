@@ -2,7 +2,7 @@
   <el-drawer
     :model-value="modelValue"
     :title="`追溯 · ${versionNo || ''}`"
-    size="920px"
+    size="min(920px, 100vw)"
     class="trace-drawer"
     destroy-on-close
     @update:model-value="(v) => emit('update:modelValue', v)"
@@ -582,6 +582,20 @@ watch(
 }
 .trace-tabs {
   margin-top: 4px;
+}
+@media (max-width: 640px) {
+  .trace-tabs :deep(.el-tabs__nav-wrap) {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .trace-tabs :deep(.el-tabs__nav-wrap::-webkit-scrollbar) {
+    display: none;
+  }
+  .trace-tabs :deep(.el-tabs__item) {
+    flex-shrink: 0;
+    padding-left: 14px;
+    padding-right: 14px;
+  }
 }
 .tab-toolbar {
   display: flex;

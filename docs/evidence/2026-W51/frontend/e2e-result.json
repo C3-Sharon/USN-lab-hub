@@ -1,0 +1,66 @@
+{
+  "projectCode": "W51E2E-5884",
+  "results": [
+    {
+      "viewport": "1440x900",
+      "shot": "trace-bom",
+      "overflow": false
+    },
+    {
+      "viewport": "1440x900",
+      "shot": "trace-orders",
+      "overflow": false
+    },
+    {
+      "viewport": "1440x900",
+      "shot": "trace-batches",
+      "overflow": false
+    },
+    {
+      "viewport": "1440x900",
+      "shot": "trace-rule",
+      "overflow": false
+    },
+    {
+      "viewport": "1280x800",
+      "shot": "trace-bom",
+      "overflow": false
+    },
+    {
+      "viewport": "1280x800",
+      "shot": "trace-orders",
+      "overflow": false
+    },
+    {
+      "viewport": "1280x800",
+      "shot": "trace-batches",
+      "overflow": false
+    },
+    {
+      "viewport": "1280x800",
+      "shot": "trace-rule",
+      "overflow": false
+    },
+    {
+      "viewport": "390x844",
+      "shot": "trace-bom",
+      "overflow": false
+    },
+    {
+      "viewport": "390x844",
+      "shot": "trace-orders",
+      "overflow": false
+    },
+    {
+      "viewport": "390x844",
+      "shot": "trace-batches",
+      "overflow": false
+    },
+    {
+      "viewport": "390x844",
+      "shot": "trace-rule",
+      "overflow": false
+    }
+  ],
+  "overflowShots": []
+}
