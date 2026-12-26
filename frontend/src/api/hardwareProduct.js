@@ -57,7 +57,10 @@ export const ATTACHMENT_KIND = Object.freeze({
   PCB: 'PCB',
   FIRMWARE: 'FIRMWARE',
   PLACEMENT: 'PLACEMENT',
-  IMAGE: 'IMAGE'
+  IMAGE: 'IMAGE',
+  // W51（BOM_FABRICATION_API §3/§4）：仅版本草稿可上传，发布清单不可变
+  GERBER: 'GERBER',
+  STENCIL: 'STENCIL'
 })
 
 export const ATTACHMENT_KIND_META = Object.freeze({
@@ -65,7 +68,9 @@ export const ATTACHMENT_KIND_META = Object.freeze({
   [ATTACHMENT_KIND.PCB]: { label: 'PCB', accept: '.pdf' },
   [ATTACHMENT_KIND.FIRMWARE]: { label: '固件', accept: '.bin' },
   [ATTACHMENT_KIND.PLACEMENT]: { label: '坐标文件', accept: '.csv' },
-  [ATTACHMENT_KIND.IMAGE]: { label: '图片', accept: '.jpg,.jpeg,.png' }
+  [ATTACHMENT_KIND.IMAGE]: { label: '图片', accept: '.jpg,.jpeg,.png' },
+  [ATTACHMENT_KIND.GERBER]: { label: 'Gerber', accept: '.gbr' },
+  [ATTACHMENT_KIND.STENCIL]: { label: '钢网', accept: '.gbr' }
 })
 
 export function productStatusMeta(status) {
